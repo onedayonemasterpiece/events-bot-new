@@ -43,6 +43,23 @@ from static_site_release import (
 )
 
 
+def test_checked_in_unusual_prototype_bank_matches_document_contract(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "site" / "scripts"))
+    from static_event_bge import DOCUMENT_VERSION
+    from unusual_event_semantics import load_unusual_prototype_bank
+
+    bank = load_unusual_prototype_bank()
+    assert bank["document_version"] == DOCUMENT_VERSION
+
+    bank["document_version"] = "event-related-doc-v1"
+    stale = tmp_path / "stale-bank.json"
+    stale.write_text(json.dumps(bank), encoding="utf-8")
+    with pytest.raises(ValueError, match="prototype bank uses another document version"):
+        load_unusual_prototype_bank(stale)
+
+
 def test_secret_candidate_prune_protects_current_recent_and_rollback() -> None:
     current = "A" * 43
     rollback = "B" * 43
