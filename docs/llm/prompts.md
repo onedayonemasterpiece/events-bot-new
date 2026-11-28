@@ -80,7 +80,7 @@ ticket_price_max  - maximum ticket price as integer or null
 ticket_link       - URL for purchasing tickets **or** registration form if present; ignore map service links such as https://yandex.ru/maps/
 is_free           - true only if the source explicitly states free attendance/free entry/free registration/no fee. Missing price is unknown, not free. If the source has a ticket link, ticket sale/status, or paid venue entry and no explicit free-attendance evidence, set `is_free=false`. Exception: blood donation actions (“День донора”, “донорская акция”, “сдача крови”, “станция переливания крови”) are free-to-attend — set `is_free=true` even if “бесплатно” is not written.
 pushkin_card     - true if the event accepts the Пушкинская карта
-event_type       - one of: спектакль, выставка, концерт, ярмарка, лекция, встреча, мастер-класс, кинопоказ, спорт
+event_type       - single lowercase Russian noun describing the actual attendee activity; examples, not a closed list: спектакль, выставка, концерт, ярмарка, лекция, встреча, мастер-класс, кинопоказ, спорт, квиз. Choose the format from what participants do, not its music/literature theme; use an empty string if unsure.
 emoji            - an optional emoji representing the event
 end_date         - end date for multi-day events or null
 search_digest    - search summary text (see guidelines below)
