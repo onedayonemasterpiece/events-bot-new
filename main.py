@@ -26159,6 +26159,16 @@ async def job_static_site_build_kaggle(event_id: int, db: Database, bot: Bot) ->
         if isinstance(handoff, Mapping) and handoff.get("build_id"):
             await _delete_terminal_static_site_output(str(handoff["build_id"]))
         return recovered_result if recovered_result is not None else True
+    # Fresh full claims yield to queued vectors even when their guard retry is not due.
+    if (os.getenv("STATIC_SITE_BUILD_PROFILE") == "production-candidate"
+            and os.getenv("STATIC_SITE_RELATED_MODE") == "pgvector" and _env_flag("ENABLE_EVENT_VECTOR_SYNC")):
+        async with db.get_session() as session:
+            waiting_vector = (await session.execute(select(JobOutbox.id).where(
+                JobOutbox.task == JobTask.event_vector_sync,
+                JobOutbox.status == JobStatus.pending, JobOutbox.terminal_reason.is_(None),
+            ).limit(1))).scalar_one_or_none()
+        if waiting_vector is not None:
+            raise StaticSiteSingleFlightDeferred("static_site_waiting_vector")
     try:
         await asyncio.to_thread(
             _static_site_storage_preflight,

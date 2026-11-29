@@ -1451,3 +1451,190 @@ async def test_static_site_rearm_clears_terminal_failure(tmp_path, monkeypatch, 
             assert calls == [0]
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_full_handoff_yields_to_deferred_vector(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import event_vector_sync as evs
+    from static_site_release import create_immutable_projection_snapshot, event_public_revision
+
+    # Keep every data/scratch path in the disposable test directory.
+    receipt = tmp_path / "vector.json"
+    revision = tmp_path / "repo-sha"
+    revision.write_text("a" * 40)
+    for key, value in {
+        "ENABLE_STATIC_SITE_KAGGLE_BUILDER": "1",
+        "ENABLE_EVENT_VECTOR_SYNC": "1",
+        "STATIC_SITE_BUILD_PROFILE": "production-candidate",
+        "STATIC_SITE_RELATED_MODE": "pgvector",
+        "STATIC_SITE_SECRET_CANDIDATE_REQUIRE_AUTHORIZED_SEARCH": "0",
+        "STATIC_SITE_IMAGE_REPO_SHA_FILE": str(revision),
+        "STATIC_SITE_VECTOR_RECEIPT_PATH": str(receipt),
+        "EVENT_VECTOR_SYNC_RECEIPT_PATH": str(receipt),
+        "STATIC_SITE_ARTIFACT_ROOT": str(tmp_path / "artifacts"),
+        "STATIC_SITE_RUNTIME_SCRATCH_ROOT": str(tmp_path),
+        "STATIC_SITE_PROJECTION_SCRATCH_DIR": str(tmp_path / "build-snapshots"),
+        "STATIC_SITE_OUTPUT_SCRATCH_DIR": str(tmp_path / "outputs"),
+        "STATIC_SITE_STORAGE_WARN_FREE_MB": "0",
+        "STATIC_SITE_STORAGE_CRITICAL_FREE_MB": "0",
+        "STATIC_SITE_UNUSUAL_ENABLED": "0",
+        "STATIC_SITE_UNUSUAL_MIGRATION": "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+    for key in ("FLY_APP_NAME", "FLY_MACHINE_ID", "STATIC_SITE_IMAGE_SOURCE_MANIFEST_FILE"):
+        monkeypatch.delenv(key, raising=False)
+
+    t = datetime.now(timezone.utc)
+    clock = [t]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0].astimezone(tz) if tz else clock[0].replace(tzinfo=None)
+
+    monkeypatch.setattr(main, "datetime", Clock)
+    monkeypatch.setattr(evs, "datetime", Clock)
+    date = (t.astimezone(evs.LOCAL_TZ).date() + timedelta(days=2)).isoformat()
+
+    db = Database(str(tmp_path / "db.sqlite"))
+    await db.init()
+    try:
+        async def add_event(title):
+            async with db.get_session() as session:
+                event = Event(title=title, description=title, date=date, time="18:00",
+                              location_name="Зал", city="Калининград", source_text=title)
+                session.add(event)
+                await session.commit()
+                await session.refresh(event)
+                return int(event.id), event_public_revision(event)
+
+        old_id, old_revision = await add_event("Старое событие")
+        old_payload = make_request_payload(reason="previous projection", event_ids=[old_id],
+                                           event_revisions={old_id: old_revision}, require_vector_barrier=True)
+        old_path, old_manifest, _ = create_immutable_projection_snapshot(
+            db.path, tmp_path / "event_vector_projections", request_payload=old_payload)
+        snapshot, manifest, meta = create_immutable_projection_snapshot(
+            old_path, tmp_path / "build-snapshots", request_payload=old_payload)
+        hashes = dict(catalog_revision="c"*64, corpus_revision="a"*64,
+                      search_document_revision="a"*64, search_v3_hash="a"*64, related_v1_hash="b"*64)
+        receipt.write_text(json.dumps(dict(schema_version="event_vector_sync_receipt_v2",
+            status="complete", complete=True, coverage={"status":"complete"},
+            event_revisions={str(old_id): old_revision},
+            projection_snapshot={"sqlite_path": str(old_path), "manifest_path": str(old_manifest)}, **hashes)))
+        new_id, new_revision = await add_event("Новое событие после заморозки")
+        payload = make_request_payload(reason="new Smart Update", event_ids=[old_id, new_id],
+            event_revisions={old_id: old_revision, new_id: new_revision}, require_vector_barrier=True)
+        run_id = "static-site:production-test:failed"
+        fingerprint = "d" * 64
+        build_id = "production-test"
+        payload["remote_handoff"] = dict(build_id=build_id, run_id=run_id, repo_sha="a"*40,
+            candidate_token="test-fixture", snapshot_path=str(snapshot), manifest_path=str(manifest),
+            snapshot_id=meta.snapshot_id, snapshot_sha256=meta.sha256, input_fingerprint=fingerprint,
+            current_datetime=t.astimezone(evs.LOCAL_TZ).isoformat(), profile="production-candidate")
+        async with db.get_session() as session:
+            static = JobOutbox(event_id=old_id, task=JobTask.static_site_build,
+                payload=payload, status=JobStatus.pending, coalesce_key="static_site_build:prod",
+                updated_at=t, next_run_at=t+timedelta(seconds=10))
+            vector = JobOutbox(event_id=new_id, task=JobTask.event_vector_sync,
+                status=JobStatus.pending, coalesce_key="event_vector_sync:prod",
+                updated_at=t, next_run_at=t)
+            session.add_all([static, vector])
+            await session.commit()
+            await session.refresh(static)
+            await session.refresh(vector)
+            static_id, vector_id = int(static.id), int(vector.id)
+        claim = main.claim_static_site_build(db.path, job_id=static_id, run_id=run_id,
+            input_fingerprint=fingerprint, effective_date=t.astimezone(evs.LOCAL_TZ).date().isoformat(),
+            request_watermark=payload["target_watermark"], now=t)
+        assert claim.action == "claimed"
+        with sqlite3.connect(db.path) as con:
+            con.execute("""INSERT INTO kaggle_run_ledger(run_id, kind, status, token_hash,
+                        progress_json, dataset_ref, created_at, updated_at, terminal_at)
+                        VALUES (?, 'static_site_builder', 'failed', 'test', '{}', 'offline/input', ?, ?, ?)""",
+                        (run_id, t.isoformat(), t.isoformat(), t.isoformat()))
+
+        # Execute real outbox, claim recovery, guard, export and receipt/snapshot logic.
+        # Only the two external transports are simulated; no provider is contacted.
+        real_exec = asyncio.create_subprocess_exec
+        calls = []
+        exported = set()
+        submitted_ids = []
+
+        async def empty_readline():
+            return b""
+
+        async def transport(*cmd, **kwargs):
+            script = Path(cmd[1]).name
+            if script == "run_static_site_builder_kaggle.py":
+                adopt = "--adopt-existing" in cmd
+                calls.append("adopt-unavailable" if adopt else "replacement-submit")
+                if not adopt:
+                    # The external runner commits its durable handoff before returning.
+                    submitted = cmd[cmd.index("--run-id") + 1]
+                    with sqlite3.connect(cmd[cmd.index("--db") + 1]) as con:
+                        submitted_ids.append({row[0] for row in con.execute("SELECT id FROM event")})
+                    stamp = clock[0].isoformat()
+                    with sqlite3.connect(db.path) as con:
+                        con.execute("""INSERT INTO kaggle_run_ledger(run_id, kind, status, token_hash,
+                            progress_json, dataset_ref, created_at, updated_at)
+                            VALUES (?, 'static_site_builder', 'alive', 'test', '{}', 'offline/input', ?, ?)""",
+                            (submitted, stamp, stamp))
+                async def communicate():
+                    return b"", None
+                async def wait():
+                    return 76 if adopt else 0
+                return SimpleNamespace(returncode=76 if adopt else 0, communicate=communicate,
+                                       wait=wait, stdout=SimpleNamespace(readline=empty_readline))
+            if script == "sync_event_search_vectors_to_supabase.py":
+                calls.append("vector-project")
+                data = json.loads(Path(cmd[cmd.index("--preview-events-json")+1]).read_text())
+                exported.update(int(e["id"]) for e in data["events"])
+                n = len(exported)
+                Path(cmd[cmd.index("--report-json")+1]).write_text(json.dumps(dict(
+                    events=n, documents_upserted=n, complete=True, embedding_model="gemini-embedding-2",
+                    embedding_dim=768, coverage={"status":"complete","eligible_event_count":n},
+                    **hashes)))
+                async def wait():
+                    return 0
+                return SimpleNamespace(wait=wait, stdout=SimpleNamespace(readline=empty_readline))
+            assert script == "export-production-preview-data.py", script
+            return await real_exec(*cmd, **kwargs)
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", transport)
+        tasks = {JobTask.static_site_build, JobTask.event_vector_sync}
+        await main._run_due_jobs_once(db, None, allowed_tasks=tasks)
+        async with db.get_session() as session:
+            v = await session.get(JobOutbox, vector_id)
+            assert v.status == JobStatus.pending
+            assert v.last_error == "event_vector_sync_release_guard:static_build_active"
+            due = main._ensure_utc(v.next_run_at)
+            assert due > t+timedelta(seconds=10)
+        clock[0] = t+timedelta(seconds=11)
+        await main._run_due_jobs_once(db, None, allowed_tasks=tasks)
+        assert calls and calls[0] == "adopt-unavailable", calls
+        clock[0] = due+timedelta(milliseconds=1)
+        await main._run_due_jobs_once(db, None, allowed_tasks=tasks)
+        # With the old immediate replacement this event remains absent forever.
+        assert new_id in exported, f"new event absent from vector export, calls={calls}"
+        assert calls == ["adopt-unavailable", "vector-project"]
+        current = json.loads(receipt.read_text())
+        assert current["complete"] is True and str(new_id) in current["event_revisions"]
+        with sqlite3.connect(current["projection_snapshot"]["sqlite_path"]) as con:
+            assert con.execute("SELECT id FROM event WHERE id=?", (new_id,)).fetchone() == (new_id,)
+        async with db.get_session() as session:
+            assert (await session.get(JobOutbox, vector_id)).status == JobStatus.done
+            pending_build = await session.get(JobOutbox, static_id)
+            assert pending_build.status == JobStatus.pending
+            build_due = main._ensure_utc(pending_build.next_run_at)
+        assert evs.static_release_guard(db.path) is None
+        clock[0] = build_due + timedelta(milliseconds=1)
+        await main._run_due_jobs_once(db, None, allowed_tasks=tasks)
+        assert calls == ["adopt-unavailable", "vector-project", "replacement-submit"]
+        assert submitted_ids == [{old_id, new_id}]
+        assert evs.static_release_guard(db.path)["reason"] == "static_build_active"
+    finally:
+        await db.close()
