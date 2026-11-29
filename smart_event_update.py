@@ -23676,6 +23676,29 @@ async def _ensure_event_source(
     if existing:
         updated = False
         if clean_source_text and clean_source_text != existing.source_text:
+            event = await session.get(Event, event_id)
+            decisions = dict(event.collection_decisions or {}) if event is not None else {}
+            retracted = []
+            for key in ("child_directed_decision", "family_suitable_decision",
+                        "joint_family_activity_decision", "audience_decision"):
+                fact = decisions.get(key)
+                if not isinstance(fact, Mapping) or fact.get("manual_lock"):
+                    continue
+                if fact.get("source_id") != existing.id or fact.get("value") == "unknown":
+                    continue
+                if key == "audience_decision" and not fact.get("derived_from_facts_v3"):
+                    continue
+                quote = str(fact.get("evidence_quote") or "")
+                if quote and quote in clean_source_text:
+                    continue
+                decisions[key] = {**fact, "value": "unknown", "confidence": 0.0,
+                                  "evidence_quote": "", "reason_code": "insufficient_evidence"}
+                retracted.append(key)
+            if retracted:
+                event.collection_decisions = decisions
+                session.add(event)
+                logger.info("smart_update.collection_source_evidence_retracted event_id=%s source_id=%s keys=%s",
+                            event_id, existing.id, retracted)
             existing.source_text = clean_source_text
             existing.imported_at = datetime.now(timezone.utc)
             updated = True

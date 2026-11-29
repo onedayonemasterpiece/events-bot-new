@@ -614,3 +614,42 @@ def test_alembic_revision_adds_nullable_json_column(monkeypatch):
     assert column.name == "collection_decisions"
     assert column.nullable is True
     assert column.type.__class__.__name__.upper() == "JSON"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keep_quote", [False, True])
+async def test_changed_source_retracts_only_unsupported_automatic_audience_fact(tmp_path, keep_quote):
+    db = Database(str(tmp_path / "source-evidence.sqlite"))
+    await db.init()
+    old_quote = "Программа для детей"
+    source = _source(source_text=old_quote)
+    fact = dict(value="confirmed", confidence=0.9, evidence_quote=old_quote,
+                reason_code="explicit_children_program", source_id=source.id)
+    other = dict(fact, source_id=99)
+    locked = dict(fact, manual_lock=True)
+    receipt = {"input_hash": "old", "payload": {"child_directed_decision": dict(fact)}}
+    event = _event(decisions={
+        "child_directed_decision": fact,
+        "family_suitable_decision": other,
+        "joint_family_activity_decision": locked,
+        "audience_decision": dict(fact, value="kids", derived_from_facts_v3=True),
+        "evaluation_receipts": [receipt],
+    })
+    new_text = "Новая афиша. " + (old_quote if keep_quote else "Вечерняя программа.")
+    async with db.get_session() as session:
+        session.add_all([event, source])
+        await session.commit()
+        candidate = EventCandidate(source_type="telegram", source_url=source.source_url,
+                                   source_text=new_text, title="T", date=event.date,
+                                   time="18:00", location_name="L")
+        await sut._ensure_event_source(session, event.id, candidate)
+        await session.commit()
+    async with db.get_session() as session:
+        persisted = await session.get(Event, event.id)
+        decisions = persisted.collection_decisions
+        assert decisions["child_directed_decision"]["value"] == ("confirmed" if keep_quote else "unknown")
+        assert decisions["audience_decision"]["value"] == ("kids" if keep_quote else "unknown")
+        assert decisions["family_suitable_decision"] == other
+        assert decisions["joint_family_activity_decision"] == locked
+        assert decisions["evaluation_receipts"] == [receipt]
+        assert (await session.get(EventSource, source.id)).source_text == new_text
+    await db.close()
