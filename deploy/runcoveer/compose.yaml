@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:static-source-evidence-20261129
+    image: runcoveer/events:static-preview-fixtures-20261129
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production

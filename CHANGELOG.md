@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Fixed: current full-catalog preview checks no longer demand expired historical control events; the synthetic occurrence lab keeps its frozen schedule after its example dates pass. Production and candidate browser gates remain required.
+
 - Tests: static handoff forwarding uses an explicit source revision so it also runs in the Git-free production image.
 
 - Fixed: source refresh removes unsupported automatic collection facts while preserving manual decisions and historical receipts for warm restoration.

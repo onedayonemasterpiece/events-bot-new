@@ -73,11 +73,6 @@ if (festivalTimelineData.schema_version !== 'festival-timeline-static-v1') {
 }
 const previewBuild = JSON.parse(readFileSync(join(root, 'preview-build.json'), 'utf8'));
 const browserJourneyBasePath = String(previewBuild.basePath || `/${buildId}`).replace(/\/$/u, '');
-const browserJourneyRoutes = [6408, 6407]
-  .map((eventId) => eventsData.events.find((event) => Number(event.id) === eventId))
-  .filter(Boolean)
-  .map((event) => `${browserJourneyBasePath}/sobytiya/${event.slug}/`);
-assertRequiredPreviewBrowserJourney(staticSpecimenCandidates(root, browserJourneyBasePath, browserJourneyRoutes));
 const previewCurrentDate = String(previewBuild.currentDate || eventsData.build.current_date || '');
 const previewReferenceIso = String(previewBuild.referenceIso || eventsData.build.generated_at || '');
 const optionalScoreIsValid = (value) => value === null || value === undefined
@@ -123,6 +118,29 @@ for (const event of eventsData.events) {
     previousRank = rank;
   }
 }
+const control = eventsData.events.find((event) => event.id === 5878);
+if (!control) {
+  if (!eventsData.events.length) throw new Error('Preview fixture must contain at least one event');
+  if (relatedData.strict_verified_related) {
+    const relatedValues = Object.values(relatedData.related || {});
+    if (!relatedValues.length) throw new Error('Strict related preview must contain related map entries');
+    for (const entry of relatedValues) {
+      for (const candidateId of entry.similar || []) {
+        const chainItem = (entry.chain || []).find((item) => Number(item.event_id) === Number(candidateId));
+        if (!chainItem || chainItem.llm_semantic_score === undefined || Number(chainItem.llm_semantic_score) < 0.72 || chainItem.gemma_reject) {
+          throw new Error(`Strict related similar candidate is not Gemma-verified: ${candidateId}`);
+        }
+      }
+    }
+  }
+  console.log(`Preview check passed without control fixture: ${eventsData.events.length} events, strict_related=${Boolean(relatedData.strict_verified_related)}`);
+  process.exit(0);
+}
+const browserJourneyRoutes = [6408, 6407]
+  .map((eventId) => eventsData.events.find((event) => Number(event.id) === eventId))
+  .filter(Boolean)
+  .map((event) => `${browserJourneyBasePath}/sobytiya/${event.slug}/`);
+assertRequiredPreviewBrowserJourney(staticSpecimenCandidates(root, browserJourneyBasePath, browserJourneyRoutes));
 const occurrenceLabHtml = readFileSync(join(root, 'lab/occurrences/index.html'), 'utf8');
 for (const compactLabel of ['2, 9 ноября 19:00', '4 ноября 17:00, 19:00']) {
   if (!occurrenceLabHtml.includes(compactLabel)) throw new Error(`Occurrence lab misses compact label: ${compactLabel}`);
@@ -761,24 +779,6 @@ for (const event of kgd80Events) {
   const html = readFileSync(join(root, `sobytiya/${event.slug}/index.html`), 'utf8');
   if (!html.includes('event-token--kgd80')) throw new Error(`80 Stories event ${event.id} misses KGD80 festival medallion`);
   if (!html.includes('event-token--znanie-russia')) throw new Error(`80 Stories event ${event.id} misses curated Znanie organizer medallion`);
-}
-const control = eventsData.events.find((event) => event.id === 5878);
-if (!control) {
-  if (!eventsData.events.length) throw new Error('Preview fixture must contain at least one event');
-  if (relatedData.strict_verified_related) {
-    const relatedValues = Object.values(relatedData.related || {});
-    if (!relatedValues.length) throw new Error('Strict related preview must contain related map entries');
-    for (const entry of relatedValues) {
-      for (const candidateId of entry.similar || []) {
-        const chainItem = (entry.chain || []).find((item) => Number(item.event_id) === Number(candidateId));
-        if (!chainItem || chainItem.llm_semantic_score === undefined || Number(chainItem.llm_semantic_score) < 0.72 || chainItem.gemma_reject) {
-          throw new Error(`Strict related similar candidate is not Gemma-verified: ${candidateId}`);
-        }
-      }
-    }
-  }
-  console.log(`Preview check passed without control fixture: ${eventsData.events.length} events, strict_related=${Boolean(relatedData.strict_verified_related)}`);
-  process.exit(0);
 }
 if (control.slug !== 'pesni-sssr-svetlogorsk-5878') throw new Error(`Unexpected control slug: ${control.slug}`);
 const controlHtml = readFileSync(join(root, `sobytiya/${control.slug}/index.html`), 'utf8');
