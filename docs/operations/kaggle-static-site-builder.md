@@ -124,6 +124,13 @@ The production rail is a durable state machine, not a local process lock:
    Existing callback terminal evidence does not require these remote probes;
    no old output adoption/download or replacement push occurs in this check.
 
+   If candidate recovery raises `StaticSitePermanentError` for an exact claim
+   whose saved remote status is `failed`, `error` or `cancelled` and whose
+   terminal timestamp is present, the worker finishes that failed claim with
+   the existing token-bound helper before propagating the error. It records
+   `terminal_failed_recovery_rejected` with `published=false`. Live, unknown
+   and successful remote owners retain their existing recovery behavior.
+
 6. Review publication remains create-only under a fresh secret prefix. After full
    result/manifest/object verification, the durable internal current-review
    receipt advances atomically. Failed, no-op and artifact-only runs preserve
