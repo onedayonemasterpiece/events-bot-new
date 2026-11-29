@@ -1,6 +1,6 @@
 ## [Unreleased]
 
-- Operations: prepare the Events image pin for the current-catalog validation release; public site acceptance remains separate.
+- Operations: prepare the Events image pin for the current-catalog validation release and include its no-control regression in the existing browser-gate test command; public site acceptance remains separate.
 
 - Fixed: retain listing CSS, accepted mobile event markup and transport ICS/link checks for current catalogs without the historical preview control event; browser spatial-keyboard checks use the selected current-catalog specimen.
 
