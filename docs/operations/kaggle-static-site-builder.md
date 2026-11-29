@@ -23,11 +23,16 @@ already-existing production env flags.
 
 ## Preview fixtures and current catalogs
 
-The preview contract also runs over full current-catalog exports. Its frozen
-visual/lab checks and 5878/6408/6407 journey belong after the existing no-control
-catalog path; missing expired historical events do not make a current
-catalog invalid. The production and secret-candidate browser gates still choose
-and exercise a multi-image recommendation journey from generated current pages.
+The preview contract also runs over full current-catalog exports. Listing
+stylesheet/geometry, accepted mobile event markup and per-event transport
+ICS/link checks run before the no-control exit for every catalog. Only the
+frozen fixture requires at least one transport event. Its frozen visual/lab
+checks and 5878/6408/6407 journey belong after the existing no-control catalog
+path; missing expired historical events do not make a current catalog invalid.
+The production and secret-candidate browser gates choose and exercise a
+multi-image recommendation journey from generated current pages, including
+spatial keyboard checks on that same browser-validated specimen. They do not
+require expired event 6408 to remain in the current catalog.
 The synthetic occurrence lab uses its own example date so its November slots
 remain stable after those dates pass; production event clocks are unchanged.
 

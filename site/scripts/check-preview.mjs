@@ -118,39 +118,6 @@ for (const event of eventsData.events) {
     previousRank = rank;
   }
 }
-const control = eventsData.events.find((event) => event.id === 5878);
-if (!control) {
-  if (!eventsData.events.length) throw new Error('Preview fixture must contain at least one event');
-  if (relatedData.strict_verified_related) {
-    const relatedValues = Object.values(relatedData.related || {});
-    if (!relatedValues.length) throw new Error('Strict related preview must contain related map entries');
-    for (const entry of relatedValues) {
-      for (const candidateId of entry.similar || []) {
-        const chainItem = (entry.chain || []).find((item) => Number(item.event_id) === Number(candidateId));
-        if (!chainItem || chainItem.llm_semantic_score === undefined || Number(chainItem.llm_semantic_score) < 0.72 || chainItem.gemma_reject) {
-          throw new Error(`Strict related similar candidate is not Gemma-verified: ${candidateId}`);
-        }
-      }
-    }
-  }
-  console.log(`Preview check passed without control fixture: ${eventsData.events.length} events, strict_related=${Boolean(relatedData.strict_verified_related)}`);
-  process.exit(0);
-}
-const browserJourneyRoutes = [6408, 6407]
-  .map((eventId) => eventsData.events.find((event) => Number(event.id) === eventId))
-  .filter(Boolean)
-  .map((event) => `${browserJourneyBasePath}/sobytiya/${event.slug}/`);
-assertRequiredPreviewBrowserJourney(staticSpecimenCandidates(root, browserJourneyBasePath, browserJourneyRoutes));
-const occurrenceLabHtml = readFileSync(join(root, 'lab/occurrences/index.html'), 'utf8');
-for (const compactLabel of ['2, 9 ноября 19:00', '4 ноября 17:00, 19:00']) {
-  if (!occurrenceLabHtml.includes(compactLabel)) throw new Error(`Occurrence lab misses compact label: ${compactLabel}`);
-}
-for (const variant of ['inline', 'rail-time-first', 'rail-date-first']) {
-  if (!occurrenceLabHtml.includes(`data-occurrence-label-variant="${variant}"`)) throw new Error(`Occurrence lab misses shared label variant: ${variant}`);
-}
-if (!occurrenceLabHtml.includes('data-occurrence-variant="mobile"')) throw new Error('Occurrence lab misses the accepted always-visible mobile selector');
-if (occurrenceLabHtml.includes('Также:')) throw new Error('Occurrence lab must not render the rejected legacy other-times copy');
-
 const listingRoutes = ['segodnya', 'zavtra', 'vyhodnye', 'populyarnoe'];
 for (const route of listingRoutes) {
   const html = readFileSync(join(root, route, 'index.html'), 'utf8');
@@ -189,6 +156,88 @@ for (const route of listingRoutes) {
     if (!normalizedCss.includes(contract)) throw new Error(`Listing route ${route} misses accepted v23 mobile rail contract ${contract}`);
   }
 }
+
+let transportEventCount = 0;
+let transportIcsTotal = 0;
+for (const event of eventsData.events) {
+  const eventHtmlPath = join(root, `sobytiya/${event.slug}/index.html`);
+  const html = readFileSync(eventHtmlPath, 'utf8');
+  if (
+    !html.includes('data-mobile-event-production')
+    || !html.includes('data-mobile-review-variant="accepted-v8"')
+    || !html.includes('data-mobile-review-revision="v4"')
+    || !html.includes('data-mobile-parallax-profile="photo-continuous-crop"')
+    || !html.includes('mobile-event-production__continuation')
+    || !html.includes('event-hero__meta-line--weekday-panel')
+  ) {
+    throw new Error(`Event ${event.id} misses the responsive accepted mobile-v8 production contract`);
+  }
+  const hasRail = html.includes('data-event-transport-schedule');
+  const hasBus = html.includes('data-event-bus-schedule');
+  if (hasRail || hasBus) {
+    transportEventCount += 1;
+    // Desktop and mobile are deliberately separate DOM surfaces. The shared
+    // accepted desktop component can render its additive transport block
+    // before the accepted mobile-v8 markup, so the mobile ordering contract
+    // must be evaluated inside the mobile root rather than against the first
+    // transport marker in the complete HTML document.
+    const mobileAt = html.indexOf('data-production-mobile-event');
+    const mobileHtml = mobileAt >= 0 ? html.slice(mobileAt) : '';
+    const factsAt = mobileHtml.indexOf('>Коротко</h2>');
+    const transportAt = hasRail ? mobileHtml.indexOf('data-event-transport-schedule') : mobileHtml.indexOf('data-event-bus-schedule');
+    if (factsAt < 0 || transportAt < factsAt) throw new Error(`Event ${event.id} transport must follow compact event facts`);
+    if (hasRail && (!mobileHtml.includes('event-transport__train') || !mobileHtml.includes('/assets/transport/kppk-lastochka.webp'))) {
+      throw new Error(`Rail event ${event.id} misses the visible train illustration in the accepted mobile surface`);
+    }
+  }
+  if (String(event.city || '').toLocaleLowerCase('ru-RU') === 'калининград' && hasRail) {
+    throw new Error(`Kaliningrad event ${event.id} must not render a coastal rail schedule`);
+  }
+  const transportDir = join(root, `sobytiya/${event.slug}/transport`);
+  const files = existsSync(transportDir) ? readdirSync(transportDir).filter((name) => name.endsWith('.ics')).sort() : [];
+  const linked = [...html.matchAll(/href="[^"]*\/transport\/([^"?#]+\.ics)(?:[?#][^"]*)?"/gu)].map((match) => match[1]);
+  const linkedUnique = [...new Set(linked)].sort();
+  if (files.length > 6) throw new Error(`Event ${event.id} exceeds the six-file transport ICS ceiling: ${files.length}`);
+  if (files.join('\n') !== linkedUnique.join('\n')) throw new Error(`Event ${event.id} transport ICS files must match interactive calendar links exactly`);
+  for (const name of files) {
+    if (!/^rzd-[a-z0-9-]+-\d{8}-[a-z0-9-]+\.ics$/u.test(name)) throw new Error(`Transport ICS filename is not concise semantic ASCII: ${name}`);
+  }
+  transportIcsTotal += files.length;
+}
+
+const control = eventsData.events.find((event) => event.id === 5878);
+if (!control) {
+  if (!eventsData.events.length) throw new Error('Preview fixture must contain at least one event');
+  if (relatedData.strict_verified_related) {
+    const relatedValues = Object.values(relatedData.related || {});
+    if (!relatedValues.length) throw new Error('Strict related preview must contain related map entries');
+    for (const entry of relatedValues) {
+      for (const candidateId of entry.similar || []) {
+        const chainItem = (entry.chain || []).find((item) => Number(item.event_id) === Number(candidateId));
+        if (!chainItem || chainItem.llm_semantic_score === undefined || Number(chainItem.llm_semantic_score) < 0.72 || chainItem.gemma_reject) {
+          throw new Error(`Strict related similar candidate is not Gemma-verified: ${candidateId}`);
+        }
+      }
+    }
+  }
+  console.log(`Preview check passed without control fixture: ${eventsData.events.length} events, strict_related=${Boolean(relatedData.strict_verified_related)}`);
+  process.exit(0);
+}
+const browserJourneyRoutes = [6408, 6407]
+  .map((eventId) => eventsData.events.find((event) => Number(event.id) === eventId))
+  .filter(Boolean)
+  .map((event) => `${browserJourneyBasePath}/sobytiya/${event.slug}/`);
+assertRequiredPreviewBrowserJourney(staticSpecimenCandidates(root, browserJourneyBasePath, browserJourneyRoutes));
+const occurrenceLabHtml = readFileSync(join(root, 'lab/occurrences/index.html'), 'utf8');
+for (const compactLabel of ['2, 9 ноября 19:00', '4 ноября 17:00, 19:00']) {
+  if (!occurrenceLabHtml.includes(compactLabel)) throw new Error(`Occurrence lab misses compact label: ${compactLabel}`);
+}
+for (const variant of ['inline', 'rail-time-first', 'rail-date-first']) {
+  if (!occurrenceLabHtml.includes(`data-occurrence-label-variant="${variant}"`)) throw new Error(`Occurrence lab misses shared label variant: ${variant}`);
+}
+if (!occurrenceLabHtml.includes('data-occurrence-variant="mobile"')) throw new Error('Occurrence lab misses the accepted always-visible mobile selector');
+if (occurrenceLabHtml.includes('Также:')) throw new Error('Occurrence lab must not render the rejected legacy other-times copy');
+
 const mobileRailRow = (route, eventId) => {
   const html = readFileSync(join(root, route, 'index.html'), 'utf8');
   const start = html.indexOf(`data-event="${eventId}"`);
@@ -560,53 +609,6 @@ for (const club of interestClubsData.clubs) {
 }
 
 
-let transportEventCount = 0;
-let transportIcsTotal = 0;
-for (const event of eventsData.events) {
-  const eventHtmlPath = join(root, `sobytiya/${event.slug}/index.html`);
-  const html = readFileSync(eventHtmlPath, 'utf8');
-  if (
-    !html.includes('data-mobile-event-production')
-    || !html.includes('data-mobile-review-variant="accepted-v8"')
-    || !html.includes('data-mobile-review-revision="v4"')
-    || !html.includes('data-mobile-parallax-profile="photo-continuous-crop"')
-    || !html.includes('mobile-event-production__continuation')
-    || !html.includes('event-hero__meta-line--weekday-panel')
-  ) {
-    throw new Error(`Event ${event.id} misses the responsive accepted mobile-v8 production contract`);
-  }
-  const hasRail = html.includes('data-event-transport-schedule');
-  const hasBus = html.includes('data-event-bus-schedule');
-  if (hasRail || hasBus) {
-    transportEventCount += 1;
-    // Desktop and mobile are deliberately separate DOM surfaces. The shared
-    // accepted desktop component can render its additive transport block
-    // before the accepted mobile-v8 markup, so the mobile ordering contract
-    // must be evaluated inside the mobile root rather than against the first
-    // transport marker in the complete HTML document.
-    const mobileAt = html.indexOf('data-production-mobile-event');
-    const mobileHtml = mobileAt >= 0 ? html.slice(mobileAt) : '';
-    const factsAt = mobileHtml.indexOf('>Коротко</h2>');
-    const transportAt = hasRail ? mobileHtml.indexOf('data-event-transport-schedule') : mobileHtml.indexOf('data-event-bus-schedule');
-    if (factsAt < 0 || transportAt < factsAt) throw new Error(`Event ${event.id} transport must follow compact event facts`);
-    if (hasRail && (!mobileHtml.includes('event-transport__train') || !mobileHtml.includes('/assets/transport/kppk-lastochka.webp'))) {
-      throw new Error(`Rail event ${event.id} misses the visible train illustration in the accepted mobile surface`);
-    }
-  }
-  if (String(event.city || '').toLocaleLowerCase('ru-RU') === 'калининград' && hasRail) {
-    throw new Error(`Kaliningrad event ${event.id} must not render a coastal rail schedule`);
-  }
-  const transportDir = join(root, `sobytiya/${event.slug}/transport`);
-  const files = existsSync(transportDir) ? readdirSync(transportDir).filter((name) => name.endsWith('.ics')).sort() : [];
-  const linked = [...html.matchAll(/href="[^"]*\/transport\/([^"?#]+\.ics)(?:[?#][^"]*)?"/gu)].map((match) => match[1]);
-  const linkedUnique = [...new Set(linked)].sort();
-  if (files.length > 6) throw new Error(`Event ${event.id} exceeds the six-file transport ICS ceiling: ${files.length}`);
-  if (files.join('\n') !== linkedUnique.join('\n')) throw new Error(`Event ${event.id} transport ICS files must match interactive calendar links exactly`);
-  for (const name of files) {
-    if (!/^rzd-[a-z0-9-]+-\d{8}-[a-z0-9-]+\.ics$/u.test(name)) throw new Error(`Transport ICS filename is not concise semantic ASCII: ${name}`);
-  }
-  transportIcsTotal += files.length;
-}
 if (transportEventCount === 0 || transportIcsTotal === 0) throw new Error('Preview must include at least one factual transport event and linked transport ICS file');
 
 const romanovoRoute = busData.routes.find((route) => route.id === 'romanovo-holmogorye');

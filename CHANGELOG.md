@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Fixed: retain listing CSS, accepted mobile event markup and transport ICS/link checks for current catalogs without the historical preview control event; browser spatial-keyboard checks use the selected current-catalog specimen.
+
 - Fixed: current full-catalog preview checks no longer demand expired historical control events; the synthetic occurrence lab keeps its frozen schedule after its example dates pass. Production and candidate browser gates remain required.
 
 - Tests: static handoff forwarding uses an explicit source revision so it also runs in the Git-free production image.
