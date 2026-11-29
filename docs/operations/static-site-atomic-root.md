@@ -22,18 +22,26 @@ rechecked locally for path, SHA-256, size and MIME. The publisher then:
 
 1. reads ALB inventory and identifies the active and inactive slots;
 2. proves the active bucket is a complete manifest-bound tree;
-3. writes/reuses files and removes stale keys **only in the inactive bucket**;
-4. reads every inactive object back and proves exact inventory/hash/size/MIME;
-5. enables the new complete backend before disabling the old complete backend;
-6. smokes stable `/`, `/segodnya/`, `/poisk/` and
+3. creates missing content-hashed `_astro/` objects in the shared bucket using
+   conditional create-only PUT, then reads their bytes and MIME back; an existing
+   different object aborts before switching and is never overwritten;
+4. writes/reuses page files and removes stale keys **only in the inactive bucket**;
+5. reads every inactive object back and proves exact inventory/hash/size/MIME;
+6. enables the new complete backend before disabling the old complete backend;
+7. smokes stable `/`, `/segodnya/`, `/poisk/` and
    `/manifest.webmanifest` against exact artifact hashes;
-7. on smoke failure, restores the former backend weights and records
+8. on smoke failure, restores the former backend weights and records
    `rolled_back`.
 
 The bounded overlap during ALB convergence can serve the old complete tree or
 the new complete tree only. It cannot serve a directory copied halfway. There
 is no browser `current.json`, no sequential copy into the active bucket and no
-mutation of the separate media/stable-ICS bucket.
+mutation of existing media/stable-ICS objects. Shared `_astro/` objects are
+create-only and retained across releases/rollback so either complete HTML tree
+can load its matching CSS/JS during ALB weight convergence. No shared listing or
+deletion is performed. Root-bucket and shared-bucket storage clients remain
+separate: shared assets reuse the existing `KENIGEVENTS_SITE_YC_*` publisher
+identity, without widening the root credentials. Plan mode performs no asset writes.
 
 The atomic JSON receipt defaults to
 `/data/static_site_builder/atomic-root-receipt.json` and records the Yandex

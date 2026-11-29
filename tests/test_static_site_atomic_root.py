@@ -19,9 +19,10 @@ from static_site_atomic_root import (
     RoutingState,
     SwitchResult,
     YandexAlbCliAdapter,
+    S3RootObjectStore,
     publish_atomic_root_archive,
 )
-from static_site_release import StaticSiteRetryableError
+from static_site_release import StaticSitePermanentError, StaticSiteRetryableError
 
 
 def _sha(value: bytes) -> str:
@@ -37,6 +38,8 @@ def _tree(files: list[dict[str, object]]) -> str:
 
 
 def _mime(key: str) -> str:
+    if key.endswith(".css"):
+        return "text/css; charset=utf-8"
     if key.endswith(".html"):
         return "text/html; charset=utf-8"
     if key.endswith(".webmanifest"):
@@ -50,7 +53,7 @@ def _mime(key: str) -> str:
     return "application/octet-stream"
 
 
-def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test") -> tuple[Path, dict]:
+def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test", with_asset: bool = False) -> tuple[Path, dict]:
     root = tmp_path / f"{build_id}-root"
     root.mkdir()
     files: dict[str, bytes] = {
@@ -84,6 +87,8 @@ def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test") -
     files["fokus-gruppa/manifest.webmanifest"] = json.dumps(focus_pwa).encode()
     files["assets/pwa/icon-192.png"] = b"png-192"
     files["assets/pwa/icon-512.png"] = b"png-512"
+    if with_asset:
+        files["_astro/site.abcdef12.css"] = b"body{color:red}"
     inventory: list[dict[str, object]] = []
     for key, body in files.items():
         path = root / key
@@ -95,7 +100,7 @@ def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test") -
                 "sha256": _sha(body),
                 "size": len(body),
                 "content_type": _mime(key),
-                "cache_control": "public, max-age=60, must-revalidate",
+                "cache_control": ("public, max-age=31536000, immutable" if key.startswith("_astro/") else "public, max-age=60, must-revalidate"),
             }
         )
     manifest = {
@@ -185,7 +190,9 @@ class MemoryStore:
         body, content_type, metadata = self.objects[bucket][key]
         return len(body), content_type, metadata
 
-    def write(self, bucket: str, item):
+    def write(self, bucket: str, item, *, create_only=False):
+        if create_only and item["key"] in self.objects[bucket]:
+            raise FileExistsError(item["key"])
         self.writes.append((bucket, item["key"]))
         if self.fail_write:
             raise StaticSiteRetryableError("injected_write_failure")
@@ -266,6 +273,7 @@ def _publish(tmp_path: Path, store: MemoryStore, control: MemoryControl, smoke: 
         config=_config(tmp_path, mode=mode),
         control=control,
         store=store,
+        shared_store=store,
         smoke=smoke,
     )
 
@@ -431,3 +439,54 @@ def test_yandex_alb_adapter_enables_complete_target_before_disabling_source(tmp_
     ]
     assert switched.operation_ids == ("yc-operation-1", "yc-operation-2")
     assert switched.state.weights == {"root-blue": 0, "root-green": 100}
+
+
+@pytest.mark.parametrize("existing", [None, b"body{color:red}", b"wrong-content"])
+def test_shared_assets_exist_before_any_switch_and_never_overwrite(tmp_path, existing):
+    store, control = MemoryStore(), MemoryControl()
+    key, expected = "_astro/site.abcdef12.css", b"body{color:red}"
+    store.objects["media-and-ics"] = {"p/keep.webp": (b"media", "image/webp", {})}
+    if existing is not None:
+        store.objects["media-and-ics"][key] = (existing, _mime(key), {"sha256": _sha(existing)})
+    archive, result = _root_archive(tmp_path, with_asset=True)
+    converge = control.converge
+
+    def switch(**kwargs):
+        assert store.objects["media-and-ics"][key][0] == expected
+        return converge(**kwargs)
+
+    control.converge = switch
+    def publish():
+        return publish_atomic_root_archive(archive, build_result=result, config=_config(tmp_path),
+            control=control, store=store, shared_store=store, smoke=Smoke())
+
+    if existing == b"wrong-content":
+        with pytest.raises(StaticSitePermanentError, match="shared_asset_mismatch"):
+            publish()
+        assert store.objects["media-and-ics"][key][0] == existing
+        assert control.calls == []
+    else:
+        assert publish()["status"] == "promoted"
+        assert publish()["status"] == "noop"
+        assert store.objects["media-and-ics"][key][0] == expected
+    assert store.objects["media-and-ics"]["p/keep.webp"][0] == b"media"
+    assert not any(bucket == "media-and-ics" for bucket, _ in store.deletes)
+
+
+@pytest.mark.parametrize("status", [412, 403])
+def test_shared_create_uses_s3_condition_and_preserves_non_conflict_errors(tmp_path, status):
+    class StorageError(Exception):
+        response = {"ResponseMetadata": {"HTTPStatusCode": status}}
+
+    class Client:
+        def put_object(self, **request):
+            assert request["IfNoneMatch"] == "*"
+            assert request["Body"].read() == b"css"
+            raise StorageError()
+
+    path = tmp_path / "style.css"
+    path.write_bytes(b"css")
+    item = dict(key="_astro/site.abcdef12.css", local_path=path, content_type="text/css",
+                cache_control="public, max-age=31536000, immutable", sha256=_sha(b"css"))
+    with pytest.raises(FileExistsError if status == 412 else StorageError):
+        S3RootObjectStore(_config(tmp_path), client=Client()).write("media-and-ics", item, create_only=True)
