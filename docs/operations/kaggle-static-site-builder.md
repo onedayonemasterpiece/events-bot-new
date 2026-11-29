@@ -21,6 +21,16 @@ Current event-page release sequencing, top-five platform backlog and the planned
 The mode names described there are a required implementation contract, not
 already-existing production env flags.
 
+## Preview fixtures and current catalogs
+
+The preview contract also runs over full current-catalog exports. Its frozen
+visual/lab checks and 5878/6408/6407 journey belong after the existing no-control
+catalog path; missing expired July events do not make a current
+catalog invalid. The production and secret-candidate browser gates still choose
+and exercise a multi-image recommendation journey from generated current pages.
+The synthetic occurrence lab uses its own example date so its November slots
+remain stable after those dates pass; production event clocks are unchanged.
+
 ## Position
 
 Kaggle is an accepted **batch executor** in this project because the repo already uses Kaggle for monitored parser/video/social jobs. For static pages it may build Astro HTML, related/discovery manifests, golden-facet manifests, share-card artifacts and offline evaluation reports.

@@ -2,7 +2,7 @@
 import EventLayout from '../../../layouts/EventLayout.astro';
 import EventOccurrenceLabel from '../../../components/EventOccurrenceLabel.astro';
 import EventOccurrenceNav from '../../../components/EventOccurrenceNav.astro';
-import { absoluteUrl, getCurrentDate, getEvents } from '../../../lib/events';
+import { absoluteUrl, getEvents } from '../../../lib/events';
 import { formatOccurrencePresentation, resolveOccurrenceFamily } from '../../../lib/eventOccurrences';
 import type { PreviewEvent } from '../../../lib/types';
 
@@ -29,8 +29,8 @@ const sameDateEvents = [
   makeEvent(990004, '2026-11-04', '19:00', [990003]),
 ];
 const project = (events: PreviewEvent[]) => formatOccurrencePresentation(
-  resolveOccurrenceFamily(events[0], events, { currentDate:getCurrentDate() }),
-  getCurrentDate(),
+  resolveOccurrenceFamily(events[0], events, { currentDate:events[0].start_date }),
+  events[0].start_date,
 );
 const sameTime = project(sameTimeEvents);
 const sameDate = project(sameDateEvents);
