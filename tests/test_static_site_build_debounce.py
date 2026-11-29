@@ -1690,3 +1690,39 @@ async def test_failed_full_handoff_yields_to_deferred_vector(tmp_path, monkeypat
         assert evs.static_release_guard(db.path)["reason"] == "static_build_active"
     finally:
         await db.close()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remote_status", ["failed", "done"])
+async def test_rejected_terminal_failed_recovery_releases_claim(monkeypatch, remote_status):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    sha, fingerprint = "a" * 40, "b" * 64
+    run_id = "static-site:production-failed:run"
+    claim = SimpleNamespace(run_id=run_id, input_fingerprint=fingerprint,
+        dataset_ref="owner/input", effective_date="2026-11-29", claim_token="exact-claim",
+        remote_status=remote_status, remote_terminal_at="2026-11-29T17:43:12Z")
+    handoff = dict(build_id="production-failed", run_id=run_id, repo_sha=sha,
+        candidate_token="c" * 43, snapshot_path="/data/original.sqlite",
+        manifest_path="/data/original.manifest.json", input_fingerprint=fingerprint,
+        current_datetime="2026-11-29T19:23:00+02:00", profile="production-candidate")
+    monkeypatch.setattr(main, "recoverable_static_site_build", lambda *a, **kw: claim)
+    monkeypatch.setattr(main, "validate_snapshot", lambda *a: SimpleNamespace(
+        snapshot_id="original", sha256="d" * 64, size_bytes=1))
+    async def launch(*args, **kwargs):
+        async def communicate(): return b"", None
+        return SimpleNamespace(returncode=0, communicate=communicate)
+    monkeypatch.setattr(main.asyncio, "create_subprocess_exec", launch)
+    rejected = AsyncMock(side_effect=main.StaticSitePermanentError("static_site_result_not_successful"))
+    monkeypatch.setattr(main, "_finish_static_site_candidate", rejected)
+    finishes = []
+    monkeypatch.setattr(main, "finish_static_site_build_claim", lambda *a, **kw: finishes.append(kw))
+    with pytest.raises(main.StaticSitePermanentError, match="result_not_successful"):
+        await main._recover_previous_static_site_attempt(
+            db=SimpleNamespace(path="/data/db.sqlite"), job_id=12,
+            request_payload={"remote_handoff": handoff}, limit=5000,
+            current_repo_sha=sha, current_source_identity=None)
+    assert len(finishes) == (1 if remote_status == "failed" else 0)
+    if finishes:
+        assert finishes[0]["claim_token"] == "exact-claim"
+        assert finishes[0]["run_id"] == run_id
+        assert finishes[0]["success"] is False

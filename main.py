@@ -25953,22 +25953,32 @@ async def _recover_previous_static_site_attempt(
             f"static_site_remote_recovery_probe_failed:{claim.run_id}:code={proc.returncode}"
         )
     output_dir = static_site_output_root() / f"output-{required['build_id']}"
-    result = await _finish_static_site_candidate(
-        db=db,
-        job_id=job_id,
-        output_dir=output_dir,
-        build_id=required["build_id"],
-        run_id=claim.run_id,
-        repo_sha=required["repo_sha"],
-        snapshot_metadata=snapshot_metadata,
-        candidate_token=required["candidate_token"],
-        input_fingerprint=claim.input_fingerprint,
-        clock=clock,
-        claim_token=claim.claim_token,
-        recovered_remote=True,
-        source_identity=current_source_identity,
-    )
-    return True, result
+    try:
+        return True, await _finish_static_site_candidate(
+            db=db,
+            job_id=job_id,
+            output_dir=output_dir,
+            build_id=required["build_id"],
+            run_id=claim.run_id,
+            repo_sha=required["repo_sha"],
+            snapshot_metadata=snapshot_metadata,
+            candidate_token=required["candidate_token"],
+            input_fingerprint=claim.input_fingerprint,
+            clock=clock,
+            claim_token=claim.claim_token,
+            recovered_remote=True,
+            source_identity=current_source_identity,
+        )
+    except StaticSitePermanentError:
+        if claim.remote_status in {"failed", "error", "cancelled"} and claim.remote_terminal_at:
+            await asyncio.to_thread(
+                finish_static_site_build_claim, db.path, claim_token=claim.claim_token,
+                run_id=claim.run_id, input_fingerprint=claim.input_fingerprint,
+                effective_date=clock.effective_date, success=False,
+                receipt={"status": "terminal_failed_recovery_rejected", "published": False},
+            )
+            logging.warning("static_site_build: released failed recovery job_id=%s", job_id)
+        raise
 
 
 async def _reconcile_current_static_site_candidate_status(db: Database) -> dict[str, Any] | None:
