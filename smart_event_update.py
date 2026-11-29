@@ -23684,15 +23684,17 @@ async def _ensure_event_source(
                 fact = decisions.get(key)
                 if not isinstance(fact, Mapping) or fact.get("manual_lock"):
                     continue
-                if fact.get("source_id") != existing.id or fact.get("value") == "unknown":
+                if fact.get("source_id") != existing.id:
                     continue
                 if key == "audience_decision" and not fact.get("derived_from_facts_v3"):
                     continue
                 quote = str(fact.get("evidence_quote") or "")
-                if quote and quote in clean_source_text:
+                if quote and quote in clean_source_text and (
+                    key != "joint_family_activity_decision" or all(
+                        decisions.get(parent, {}).get("value") == "confirmed"
+                        for parent in ("child_directed_decision", "family_suitable_decision"))):
                     continue
-                decisions[key] = {**fact, "value": "unknown", "confidence": 0.0,
-                                  "evidence_quote": "", "reason_code": "insufficient_evidence"}
+                decisions.pop(key)
                 retracted.append(key)
             if retracted:
                 event.collection_decisions = decisions

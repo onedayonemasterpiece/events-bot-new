@@ -646,10 +646,55 @@ async def test_changed_source_retracts_only_unsupported_automatic_audience_fact(
     async with db.get_session() as session:
         persisted = await session.get(Event, event.id)
         decisions = persisted.collection_decisions
-        assert decisions["child_directed_decision"]["value"] == ("confirmed" if keep_quote else "unknown")
-        assert decisions["audience_decision"]["value"] == ("kids" if keep_quote else "unknown")
+        assert decisions.get("child_directed_decision", {}).get("value") == ("confirmed" if keep_quote else None)
+        assert decisions.get("audience_decision", {}).get("value") == ("kids" if keep_quote else None)
         assert decisions["family_suitable_decision"] == other
         assert decisions["joint_family_activity_decision"] == locked
         assert decisions["evaluation_receipts"] == [receipt]
         assert (await session.get(EventSource, source.id)).source_text == new_text
+    await db.close()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_joint", [False, True])
+async def test_source_quote_roundtrip_restores_warm_facts_and_retracts_dependent_joint(tmp_path, with_joint):
+    db = Database(str(tmp_path / "source-roundtrip.sqlite"))
+    await db.init()
+    child_quote = "Приглашаем детей"
+    family_quote = "Приходите всей семьёй"
+    joint_quote = "Родители и дети вместе создадут картину"
+    original = f"{child_quote}. {family_quote}. {joint_quote}."
+    payload = _payload("unknown", "", "insufficient_evidence",
+                       child_value="confirmed", child_quote=child_quote,
+                       child_reason="explicit_child_audience",
+                       family_value="confirmed", family_quote=family_quote,
+                       family_reason="explicit_family_invitation",
+                       joint_value="confirmed" if with_joint else "unknown",
+                       joint_quote=joint_quote if with_joint else "",
+                       joint_reason="explicit_joint_task" if with_joint else "insufficient_evidence")
+    event, source = _event(), _source(source_text=original)
+    digest, when = "a" * 64, "2026-08-01T10:00:00"
+    assert _apply(event, payload, source=source, corpus=original, digest=digest, when=when)
+    async with db.get_session() as session:
+        session.add_all([event, source])
+        await session.commit()
+        receipts = event.collection_decisions["evaluation_receipts"]
+        candidate = EventCandidate(source_type="telegram", source_url=source.source_url,
+                                   source_text=joint_quote, title="T", date=event.date,
+                                   time="18:00", location_name="L")
+        await sut._ensure_event_source(session, event.id, candidate)
+        await session.commit()
+        if with_joint:
+            assert event.collection_decisions.get("joint_family_activity_decision", {}).get("value") != "confirmed"
+        candidate.source_text = original
+        await sut._ensure_event_source(session, event.id, candidate)
+        await session.commit()
+        cached = collection_adjudication_cached_payload(event.collection_decisions,
+                                                        input_hash=digest, source_id=source.id)
+        assert cached is not None
+        assert _apply(event, cached, source=source, corpus=original, digest=digest, when=when)
+        assert event.collection_decisions["child_directed_decision"]["value"] == "confirmed"
+        assert event.collection_decisions["family_suitable_decision"]["value"] == "confirmed"
+        if with_joint:
+            assert event.collection_decisions["joint_family_activity_decision"]["value"] == "confirmed"
+        assert event.collection_decisions["evaluation_receipts"] == receipts
     await db.close()
