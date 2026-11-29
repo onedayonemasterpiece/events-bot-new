@@ -25,7 +25,7 @@ already-existing production env flags.
 
 The preview contract also runs over full current-catalog exports. Its frozen
 visual/lab checks and 5878/6408/6407 journey belong after the existing no-control
-catalog path; missing expired July events do not make a current
+catalog path; missing expired historical events do not make a current
 catalog invalid. The production and secret-candidate browser gates still choose
 and exercise a multi-image recommendation journey from generated current pages.
 The synthetic occurrence lab uses its own example date so its November slots

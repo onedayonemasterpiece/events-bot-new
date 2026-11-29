@@ -1,6 +1,6 @@
 ## [Unreleased]
 
-- Fixed: current full-catalog preview checks no longer demand expired July control events; the synthetic occurrence lab keeps its frozen schedule after its example dates pass. Production and candidate browser gates remain required.
+- Fixed: current full-catalog preview checks no longer demand expired historical control events; the synthetic occurrence lab keeps its frozen schedule after its example dates pass. Production and candidate browser gates remain required.
 
 - Tests: static handoff forwarding uses an explicit source revision so it also runs in the Git-free production image.
 
