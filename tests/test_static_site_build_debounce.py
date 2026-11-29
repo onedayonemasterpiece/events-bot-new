@@ -1490,6 +1490,9 @@ async def test_failed_full_handoff_yields_to_deferred_vector(tmp_path, monkeypat
         monkeypatch.setenv(key, value)
     for key in ("FLY_APP_NAME", "FLY_MACHINE_ID", "STATIC_SITE_IMAGE_SOURCE_MANIFEST_FILE"):
         monkeypatch.delenv(key, raising=False)
+    # This scheduler fixture uses a synthetic revision, not the image's baked tree.
+    # Source identity binding is exercised independently above.
+    monkeypatch.setattr(main, "_resolve_static_site_image_source_identity", lambda _sha: None)
 
     t = datetime.now(timezone.utc)
     clock = [t]
