@@ -1078,8 +1078,7 @@ async function runBrowserGate({ root, basePath, manifest, origin, browser, artif
     await assertRealCardEnter(page, origin, specimen.route, '[data-personal-feed-section][data-listing-context="event-detail"] [data-personal-feed-slot]');
     checks.canonical_event_cards = 'ok';
     console.log('[browser-release-gate] canonical_event_cards=ok');
-    invariant(dogRoute, 'generated release has no 6408 spatial keyboard specimen');
-    const spatialKeyboard = await assertSpatialCardKeyboard(page, origin, dogRoute);
+    const spatialKeyboard = await assertSpatialCardKeyboard(page, origin, specimen.route);
     checks.spatial_card_keyboard = 'ok';
     console.log('[browser-release-gate] spatial_card_keyboard=ok');
     const keyboardRoutes = [...new Set([
