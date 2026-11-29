@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:static-rearm-20261128
+    image: runcoveer/events:static-vector-fairness-20261129
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production

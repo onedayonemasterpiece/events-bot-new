@@ -13,3 +13,22 @@ Use existing production-candidate profile (full catalog). Reuse checked related 
 ## Acceptance
 
 Required CI, actual full ordinary production candidate (snapshot, exporter, root + secret + browser artifacts, related graph, semantic and browser gates), DOM/links, real accepted CREATE and UPDATE followed by next natural cycle, VK readiness and queue progress. Root promotion is a separate authorized operation. No acceptance or deployment claimed here.
+
+## 29 November: full-build/vector queue fairness
+
+A failed immutable handoff released its claim, but its immediate replacement
+could acquire the next claim before the vector request deferred by that build.
+Waiting for every pending vector was also incorrect: continuous ingestion
+creates the next pending projection while the completed projection is ready
+for a build. Yield only to the vector request actually deferred by the active
+build. Ordinary Smart Update coalescing must preserve that existing deferral
+marker until the vector request executes, rather than erasing it and allowing
+the next full build to overtake it again.
+
+Local production-path regression: the preserved partial implementation passed
+the original and continuous-intake scenarios but failed when normal ingestion
+re-armed the guarded vector between failed-handoff recovery and projection.
+After preserving the marker, all three pass; the four existing build/vector/
+handoff suites pass 121 tests. No new state, queue, retry or publisher is added.
+Production deployment, ordinary-cycle progress, full HTML and public-site
+acceptance remain open; these tests do not prove restoration of the website.
