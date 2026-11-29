@@ -15830,7 +15830,10 @@ async def enqueue_job(
                 # re-armed from the current Smart Update cycle and must not keep
                 # stale tomorrow slots.
                 job_next_run = _ensure_utc(job.next_run_at)
-                if task == JobTask.event_vector_sync and os.getenv("STATIC_SITE_BUILD_PROFILE") in {"related-only", "production-candidate"}:
+                if task == JobTask.event_age_bge_assessment or (
+                    task == JobTask.event_vector_sync
+                    and os.getenv("STATIC_SITE_BUILD_PROFILE") in {"related-only", "production-candidate"}
+                ):
                     job.next_run_at = min(job_next_run, run_time)
                 elif next_run_at and task == JobTask.tg_event_publish:
                     job.next_run_at = next_run_at

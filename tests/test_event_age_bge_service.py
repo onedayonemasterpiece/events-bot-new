@@ -29,6 +29,76 @@ def make_event(**overrides) -> Event:
     return Event(**values)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("initial_delay,import_offset", [(1500, 1497), (120, 60), (1500, 1501)])
+async def test_pending_age_batch_keeps_due_during_normal_intake(
+    tmp_path, monkeypatch, initial_delay, import_offset
+):
+    import main
+    from models import JobOutbox, JobTask
+    from sqlalchemy import select
+
+    for key, value in {
+        "DB_INIT_SKIP_VK_SOURCES_SEED": "1", "DISABLE_ICS_JOBS": "1",
+        "ENABLE_EVENT_AGE_BGE_ASSESSMENT": "1",
+        "EVENT_AGE_BGE_DEBOUNCE_SECONDS": "1500", "ENABLE_EVENT_VECTOR_SYNC": "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(main, "DISABLE_PAGE_JOBS", True)
+    start = datetime.now(timezone.utc)
+    clock = [start]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0].astimezone(tz) if tz else clock[0].replace(tzinfo=None)
+
+    monkeypatch.setattr(main, "datetime", Clock)
+    calls = []
+
+    async def external_age(*args):
+        calls.append("age")
+        return True
+
+    async def external_vk_recovery(*args, **kwargs):
+        return False
+
+    monkeypatch.setitem(main.JOB_HANDLERS, JobTask.event_age_bge_assessment.value, external_age)
+    monkeypatch.setattr(main, "_maybe_auto_recover_vk_captcha_outbox", external_vk_recovery)
+    db = Database(str(tmp_path / "age-intake.sqlite"))
+    await db.init()
+    try:
+        async with db.get_session() as session:
+            event = make_event(id=None)
+            session.add(event)
+            await session.commit()
+            await session.refresh(event)
+        if initial_delay == 120:
+            await main.enqueue_job(
+                db, event.id, JobTask.event_age_bge_assessment,
+                coalesce_key="event_age_bge_assessment:prod",
+                payload={"reason": "batch_remainder"},
+                next_run_at=start + timedelta(seconds=initial_delay),
+            )
+        else:
+            await main.schedule_event_update_tasks(db, event, skip_vk_sync=True)
+        clock[0] = start + timedelta(seconds=import_offset)
+        await main.schedule_event_update_tasks(db, event, skip_vk_sync=True)
+        async with db.get_session() as session:
+            jobs = list((await session.scalars(select(JobOutbox).where(
+                JobOutbox.task == JobTask.event_age_bge_assessment
+            ))).all())
+            assert len(jobs) == 1
+            due = main._ensure_utc(jobs[0].next_run_at)
+        clock[0] = start + timedelta(seconds=max(initial_delay + 1, import_offset + 1))
+        processed = await main.run_event_age_bge_outbox(db, None)
+        assert due == start + timedelta(seconds=initial_delay)
+        assert processed == 1
+        assert calls == ["age"]
+    finally:
+        await db.close()
+
+
 def test_corpus_prioritizes_approved_ocr_title_and_body_and_excludes_rejected():
     event = make_event()
     sources = [
