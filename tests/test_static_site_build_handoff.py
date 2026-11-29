@@ -635,7 +635,7 @@ def test_kaggle_runner_and_builder_forward_related_corpus_revision(
         run_id="run-revision",
         profile="preview",
         catalog_mode="slice",
-        repo_sha="",
+        repo_sha="a" * 40,
         candidate_token="",
         snapshot_contract=None,
         current_date="2026-07-20",
@@ -681,7 +681,7 @@ def test_kaggle_runner_and_builder_forward_related_corpus_revision(
     assert config["source_manifest_sha256"] == runner.sha256_file(
         dataset / "static_site_source_manifest.json"
     )
-    assert source_identity["repo_sha"] == runner.resolve_repo_sha("")
+    assert source_identity["repo_sha"] == args.repo_sha
     assert source_identity["payload_archive_sha256"] == runner.sha256_file(
         dataset / "site_source.tarball"
     )

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Tests: static handoff forwarding uses an explicit source revision so it also runs in the Git-free production image.
+
 - Fixed: source refresh removes unsupported automatic collection facts while preserving manual decisions and historical receipts for warm restoration.
 - Fixed: permanent recovery rejection finishes the exact terminal failed static-site claim, allowing the ordinary queue to continue.
 - Fixed: atomic root publication creates shared immutable Astro assets before switching root weights.
