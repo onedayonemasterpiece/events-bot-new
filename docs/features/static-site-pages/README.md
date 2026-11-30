@@ -23,6 +23,10 @@ An event without linked dates does not need a catalog identity scan, and the
 resolver accepts the existing catalog without sorting it first. These shortcuts
 preserve family validation and output; they add no cache or runtime mode.
 
+Point lookups by event ID scan the combined current/archive catalog backwards,
+preserving the final archived identity used by the detail catalog. They do not
+rebuild or sort that catalog for every related-event lookup.
+
 ## Related-only cold audit budget (2026-11-15)
 
 `--gemma-related-max-anchors` / `STATIC_SITE_GEMMA_RELATED_MAX_ANCHORS`
