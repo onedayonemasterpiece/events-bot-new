@@ -204,7 +204,7 @@ export function getEventBySlug(slug: string): PreviewEvent | undefined {
 }
 
 export function getEventById(id: number): PreviewEvent | undefined {
-  return getEventDetailEvents().find((event) => event.id === id);
+  return [...data.events, ...archivedDetails.events].reverse().find((event) => event.id === id);
 }
 
 export function withBase(path: string): string {

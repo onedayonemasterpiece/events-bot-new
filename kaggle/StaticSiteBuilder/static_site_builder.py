@@ -625,6 +625,7 @@ def export_preview_data_if_configured(config: dict) -> None:
     ]
     if config.get('profile') in {'production-candidate', 'related-only'}:
         cmd.extend([
+            '--skip-image-probes',
             '--repo-sha', str(config.get('repo_sha') or ''),
             '--run-id', str(config.get('run_id') or ''),
             '--build-id', str(config.get('build_id') or ''),
