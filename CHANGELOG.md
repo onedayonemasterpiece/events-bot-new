@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Fixed: frozen production/related exports use the vector producer's probe-free image projection so network image dimensions cannot change the exact Search catalog revision; prepare the matching immutable Events image pin.
+
 - Fixed: event detail ID lookup preserves the final archived record without rebuilding and sorting the entire detail catalog for every recommendation lookup.
 
 - Fixed: static occurrence rendering avoids sorting the full catalog and rebuilding its identity index when an event has no linked dates; occurrence validation and card results remain unchanged.
