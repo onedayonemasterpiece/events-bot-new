@@ -70,6 +70,12 @@ def test_frozen_catalog_export_preserves_vector_image_projection(tmp_path, monke
             'profile': profile,
         })
         assert len(calls) == 1
+        con.execute('update eventposter set width=case id when 1 then 320 else 1600 end,height=case id when 1 then 480 else 2000 end')
+        assert revision(True) == revision(False), 'stored geometry must keep both projections identical'
+        monkeypatch.setattr(exporter, 'SKIP_IMAGE_PROBES', True)
+        primary, _mode, _role, assets = exporter.collect_images(con, 42, '[]', 'Событие')
+        assert primary.endswith('/b.webp'), 'tiny first image still yields to the adequate later image'
+        assert (assets[0]['width'], assets[0]['height']) == (1600, 2000)
     finally:
         con.close()
 
