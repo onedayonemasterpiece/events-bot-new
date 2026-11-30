@@ -1,5 +1,10 @@
 ---
 import EventCard from '../components/EventCard.astro';
+import Button from '../components/design-system/Button.astro';
+import MobileDateAccessory from '../components/listings/MobileDateAccessory.astro';
+import ShellIslandRuntime from '../components/ShellIslandRuntime.astro';
+import { userIslandRoute } from '../lib/shellFloatingIslands.mjs';
+import { shellCompositionForRoute } from '../lib/shellComposition.ts';
 import FocusGroupLabPanel from '../components/FocusGroupLabPanel.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import AnnouncementsLockup from '../components/brand/AnnouncementsLockup.astro';
@@ -12,6 +17,11 @@ import PersonalizationRuntime from '../components/personalization/Personalizatio
 import StandardOnboardingPlacementContext from '../components/onboarding/StandardOnboardingPlacementContext.astro';
 import UnusualUnreadRuntime from '../components/UnusualUnreadRuntime.astro';
 import '../styles/design-system.css';
+import '../components/design-system/foundations.css';
+import '../components/design-system/shell-foundations.css';
+import '../styles/floating-islands.css';
+import '../styles/mobile-floating-islands.css';
+import '../styles/mobile-event-dock.css';
 import { BASE_PATH, getCurrentDate, IS_PRODUCTION, IS_SECRET_CANDIDATE, siteHomeHref, SITE_NAME, SITE_ORIGIN, withBase } from '../lib/events';
 import { INTEREST_CLUBS_PUBLIC_ENABLED } from '../lib/clubs';
 import { focusGroupPageFamily, focusGroupPageLabel } from '../lib/focus-group-surface';
@@ -53,9 +63,18 @@ const robots = IS_SECRET_CANDIDATE
   ? 'noindex,nofollow,noarchive,nosnippet'
   : (noindex ? 'noindex,nofollow,noarchive' : (IS_PRODUCTION ? 'index,follow' : 'noindex,nofollow,noarchive'));
 const safeDescription = description || 'Анонс события в Калининградской области.';
-const routePath = Astro.url.pathname.replace(/\/+$/u, '') || '/';
-const focusPageFamily = focusGroupPageFamily(Astro.url.pathname);
+const requestedRoutePath = Astro.url.pathname.replace(/\/+$/u, '') || '/';
+// Astro keeps the canonical deployment prefix in `pathname` during static
+// preview builds. Remove that one known base segment before route decisions.
+const canonicalBasePath = BASE_PATH === '/' ? '' : BASE_PATH.replace(/\/+$/u, '');
+const routePath = canonicalBasePath
+  && (requestedRoutePath === canonicalBasePath || requestedRoutePath.startsWith(`${canonicalBasePath}/`))
+  ? (requestedRoutePath.slice(canonicalBasePath.length) || '/')
+  : requestedRoutePath;
+const shellComposition = shellCompositionForRoute(routePath);
+const focusPageFamily = focusGroupPageFamily(routePath);
 const focusPageLabel = focusPageFamily ? focusGroupPageLabel(focusPageFamily) : '';
+const hasFloatingPageContext = shellComposition.topParticipants && userIslandRoute(routePath);
 const derivedMobileSection: MobileSection = heroChrome === 'immersive'
   ? null
   : /\/(?:poisk|podborki)(?:\/|$)/u.test(`${routePath}/`)
@@ -286,6 +305,20 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
       .site-header__desktop-lockup { display: grid; grid-template-rows: 12px auto; align-content: start; gap: 4px; }
       .site-header__desktop-lockup .announcements-lockup__endorsement { overflow: visible; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase; white-space: nowrap; }
       .site-header__desktop-lockup .announcements-lockup__wordmark { display: block; width: 192px; height: auto; color: #fff; overflow: visible; }
+      .site-header__context { flex:0 1 min(25vw,20rem); display:flex; align-items:center; gap:.5rem; min-width:0; max-width:min(25vw,20rem); pointer-events:auto; background:var(--ke-color-background-header); }
+      .site-header__context-home { flex:none; display:inline-flex; align-items:center; min-height:44px; font-weight:var(--ke-type-h3-weight); color:var(--ke-color-action-primary); }
+      .site-header__context[hidden] { display:none; }
+      .site-header__context > .ke-button { min-width:0; max-width:100%; }
+      .site-header__context-title { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+      .site-header__context-label { flex:none; }
+      .site-header__top-band { display: contents; }
+      .site-header__section-context, .site-header__controls-slot { display: none; }
+
+      @media(max-width:759px) {
+        .site-header__context { position:fixed; top:calc(env(safe-area-inset-top) + 8px); left:142px; right:max(12px,env(safe-area-inset-right)); max-width:none; z-index:43; }
+        .site-header__context-home { display:none; }
+        .site-header__context > .ke-button { width:100%; background:var(--ke-color-background-header); }
+      }
       .mobile-discovery-menu { display: none; }
       .mobile-discovery-menu__summary { list-style: none; cursor: pointer; }
       .mobile-discovery-menu__summary::-webkit-details-marker { display: none; }
@@ -2539,9 +2572,26 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
         .event-hero--photo-cover .event-hero__image,
         .event-hero--poster-stage .event-hero__image { transform: none !important; }
       }
+      @media (min-width:760px) {
+        body[data-shell-composition="event-navigation-only"] .site-header {
+          position:absolute;
+          inset:0 0 auto;
+          height:0;
+          min-height:0;
+          background:transparent;
+          border:0;
+          box-shadow:none;
+        }
+        body[data-shell-composition="event-navigation-only"] .site-header__inner {
+          height:auto;
+          min-height:0;
+          padding-block-end:var(--ke-space-3);
+        }
+      }
+      @media (min-width:760px) { body[data-home-floating-nav="true"] .mobile-bottom-nav {display:none;} }
     </style>
   </head>
-  <body class={bodyClass} style={`--desktop-brand-tag-skin:url('${withBase('/assets/ui/desktop-head-leather-r5.webp')}')`} data-home-floating-nav={homeFloatingNav ? 'true' : undefined} data-mobile-top-mode={resolvedMobileTopMode} data-mobile-section={mobileSection || 'none'} data-mobile-bottom-mode={resolvedMobileBottomMode} data-current-year={getCurrentDate().slice(0, 4)} data-site-base-path={BASE_PATH || '/'} data-site-origin={SITE_ORIGIN} data-personal-feed-supabase-url={personalizationSupabaseUrl || undefined} data-personal-feed-supabase-relay-url={personalizationSupabaseRelayUrl || undefined} data-personal-feed-supabase-key={personalizationSupabaseKey || undefined} data-personal-feed-rpc-name={personalFeedRpcName}>
+  <body data-ds-family="EventLayout" data-ds-version="6" data-shell-composition={shellComposition.id} data-shell-composition-version={shellComposition.version} data-desktop-section-context={shellComposition.desktopSectionContext} data-floating-islands={hasFloatingPageContext ? 'site' : undefined} data-primary-island={routePath !== '/' && resolvedMobileBottomMode !== 'none' ? 'true' : undefined} class={bodyClass} style={`--desktop-brand-tag-skin:url('${withBase('/assets/ui/desktop-head-leather-r5.webp')}')`} data-home-floating-nav={homeFloatingNav ? 'true' : undefined} data-mobile-top-mode={resolvedMobileTopMode} data-mobile-section={mobileSection || 'none'} data-mobile-bottom-mode={resolvedMobileBottomMode} data-current-year={getCurrentDate().slice(0, 4)} data-site-base-path={BASE_PATH || '/'} data-site-origin={SITE_ORIGIN} data-personal-feed-supabase-url={personalizationSupabaseUrl || undefined} data-personal-feed-supabase-relay-url={personalizationSupabaseRelayUrl || undefined} data-personal-feed-supabase-key={personalizationSupabaseKey || undefined} data-personal-feed-rpc-name={personalFeedRpcName}>
     <PwaTelemetry />
     <a href="#main" class="skip-link">Перейти к событию</a>
     <header class="site-header">
@@ -2549,10 +2599,26 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
         <a class="site-header__brand-tag" href={siteHomeHref()} aria-label="Полюбить Калининград Анонсы — на главную">
           <AnnouncementsLockup variant="desktop" class="site-header__desktop-lockup" />
         </a>
+        {hasFloatingPageContext && (
+          <div class="site-header__top-band" data-floating-top-band>
+            <div class="site-header__context" data-floating-page-context hidden>
+              <a class="site-header__context-home" href={siteHomeHref()} aria-label="Главная — Анонсы">Анонсы</a>
+              <Button variant="quiet" size="compact" ariaLabel="Вернуться к заголовку страницы">
+                <span class="site-header__context-label" aria-hidden="true">Наверх:</span>
+                <span class="site-header__context-title" data-floating-page-title></span>
+              </Button>
+            </div>
+            {hasFloatingPageContext && <button class="site-header__section-context" type="button" data-floating-section-context hidden>
+              <span class="site-header__section-slot"><span class="site-header__section-context-title" data-floating-section-outgoing aria-hidden="true"></span><span class="site-header__section-context-title" data-floating-section-title></span></span>
+            </button>}
+            {hasFloatingPageContext && <div class="site-header__utility-slot" data-floating-utility-slot hidden></div>}
+            {hasFloatingPageContext && <div class="site-header__controls-slot" data-floating-controls-slot hidden></div>}
+          </div>
+        )}
         <Reference4MobileMenu current={drawerCurrent} discoveryBases={mobileDiscoveryBases} badge={headerBadge} />
         <nav class="site-nav" aria-label="Основная навигация">
           {visibleHeaderNavigation.map((item) => (
-            <a href={withBase(item.href)} aria-current={item.key === headerCurrent ? 'page' : undefined} data-unusual-nav-link={item.key === 'unusual' ? '' : undefined}>
+            <a data-island-nav-link href={withBase(item.href)} aria-current={item.key === headerCurrent ? 'page' : undefined} data-unusual-nav-link={item.key === 'unusual' ? '' : undefined}>
               {item.label}
               {item.key === 'unusual' && <span class="unusual-nav-dot" data-unusual-nav-dot hidden aria-hidden="true"></span>}
               {headerBadge?.key === item.key && (
@@ -2562,6 +2628,7 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
               )}
             </a>
           ))}
+          <details data-island-nav-more hidden><summary>Ещё разделы</summary><div data-island-nav-panel></div></details>
         </nav>
       </div>
     </header>
@@ -2586,13 +2653,100 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
       <EventCard event={runtimeTemplateEvent} variant="overlay-controls" desktopRelatedCrop runtimeTemplate />
     </template>
     <SiteFooter socialLinks={FOOTER_SOCIAL_LINKS} />
-    {resolvedMobileBottomMode === 'nav' && <MobileBottomNav current={mobileSection} />}
+    {resolvedMobileBottomMode !== 'none' && <MobileBottomNav current={mobileSection} />}
 
+    {resolvedMobileBottomMode !== 'none' && !/^\/(?:segodnya|zavtra|date-\d{4}-\d{2}-\d{2}|vyhodnye)(?:\/|$)/u.test(routePath) && <MobileDateAccessory today={getCurrentDate()} selectedDate={getCurrentDate()} current="today" calendarOnly />}
+    <ShellIslandRuntime />
     <script>
+      import { lowerNavigationState } from '../lib/shellComposition.ts';
+      import { shellOccupiedSpace } from '../lib/shellOccupiedSpace.mjs';
       import { packRelatedCardRows, relatedCardMediaGeometry, relatedCardPrimaryImageAsset, resolveMobileEventCardMedia } from '../lib/relatedCardLayout.mjs';
       import { selectEventContinuation } from '../lib/eventContinuation.mjs';
       import { composeEventShareImage } from '../lib/eventShareImage.mjs';
       import { getResilientDataClient } from '../lib/resilientDataClient';
+      // AR-17: the existing shell owns the measured lower stack. Surface
+      // runtimes keep their queue/modality/actions; they consume one offset.
+      {
+        let scheduled = false;
+        let lastLowerState = '';
+        let occupiedSnapshot = shellOccupiedSpace({width:innerWidth,height:innerHeight}, []);
+        Object.assign(window,{KenigEventsShellOccupiedSpace:()=>occupiedSnapshot});
+        const visible = (node: Element) => {
+          const box=node.getBoundingClientRect(), style=getComputedStyle(node);
+          return box.width>0 && box.height>0 && style.display!=='none'
+            && style.visibility!=='hidden' && Number(style.opacity)!==0;
+        };
+        const updateLowerStack = () => {
+          scheduled=false;
+          const viewport=window.visualViewport;
+          const keyboardOffset=Math.max(0,innerHeight-(viewport?.height || innerHeight)-(viewport?.offsetTop || 0));
+          const modalOpen=[...document.querySelectorAll('dialog[open],[aria-modal="true"],details[data-mobile-discovery-menu][open]')].some(visible);
+          const editableFocus=Boolean(document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'));
+          const nextState=lowerNavigationState(modalOpen,keyboardOffset,editableFocus);
+          if(document.body.dataset.lowerSurfaceState!==nextState)document.body.dataset.lowerSurfaceState=nextState;
+          const nav=document.querySelector('.mobile-bottom-nav');
+          const navOffset=nav && visible(nav)?Math.ceil(Math.max(0,innerHeight-nav.getBoundingClientRect().top)):0;
+          document.body.style.setProperty('--ke-lower-nav-offset',`${navOffset}px`);
+          const occupied=[...document.querySelectorAll('.mobile-bottom-nav,.mobile-sticky-cta,[data-date-dock-surface],[data-event-dock-surface]')]
+            .filter(visible).map(node=>Math.max(0,innerHeight-node.getBoundingClientRect().top));
+          const offset=Math.ceil(Math.max(keyboardOffset,...occupied,0));
+          for(const [key,value] of [['--ke-lower-surface-offset',offset],['--ke-lower-keyboard-offset',Math.ceil(keyboardOffset)],['--ke-lower-visible-height',Math.floor(viewport?.height || innerHeight)]]) {
+            const cssValue=`${value}px`;
+            if(document.body.style.getPropertyValue(String(key))!==cssValue)document.body.style.setProperty(String(key),cssValue);
+          }
+          const selectors = [
+            ...(document.body.dataset.shellComposition === 'home-navigation-only' ? [] : [
+              ['brand','.site-header__brand-tag'], ['mobile-brand','.mobile-discovery-menu__summary'],
+              ['context','[data-floating-page-context]'],
+              ['section-context','[data-floating-section-context]'],
+              ['eligible-controls','[data-floating-controls-slot] [data-island-city-toggle], [data-floating-controls-slot] [data-listing-city-filter], [data-floating-controls-slot] [data-mobile-v23-city-picker] > summary'],
+              ['section-navigation','.site-nav'],
+              ['period-time','[data-floating-utility-slot] > [data-island-utility]'],
+              ['weekend-days','body[data-floating-context="visible"] .ke-weekend-heads'],
+              ['city-disclosure','[data-island-city-open] [data-island-city-panel]'],
+              ['free-identity','[data-free-collection-medallion]'],
+              ['date','[data-mobile-date-accessory]'], ['date-dock','[data-date-dock-surface]'], ['event-dock','[data-event-dock-surface]'],
+            ]),
+            ['navigation','.mobile-bottom-nav'], ['event-cta','.mobile-sticky-cta'],
+            ['notification','[data-mobile-toast-region]'],
+          ];
+          occupiedSnapshot=shellOccupiedSpace({x:viewport?.offsetLeft || 0,y:viewport?.offsetTop || 0,width:viewport?.width || innerWidth,height:viewport?.height || innerHeight},
+            selectors.flatMap(([id,selector])=>[...document.querySelectorAll(selector)].filter(visible).map((node,index)=>({id:`${id}:${index}`,role:id,rect:node.getBoundingClientRect()}))));
+          const stateKey=`${modalOpen}:${offset}:${JSON.stringify(occupiedSnapshot)}`;
+          if(stateKey!==lastLowerState){
+            lastLowerState=stateKey;
+            window.dispatchEvent(new CustomEvent('kenigevents:lower-surface-state',{detail:{modalOpen,offset,occupiedSpace:occupiedSnapshot}}));
+          }
+        };
+        const scheduleLowerStack=()=>{if(!scheduled){scheduled=true;requestAnimationFrame(updateLowerStack);}};
+        window.addEventListener('resize',scheduleLowerStack,{passive:true});
+        window.addEventListener('scroll',scheduleLowerStack,{passive:true});
+        window.addEventListener('pageshow',scheduleLowerStack);
+        document.addEventListener('focusin',scheduleLowerStack);
+        document.addEventListener('focusout',scheduleLowerStack);
+        window.addEventListener('kenigevents:date-dock-change',scheduleLowerStack);
+        window.addEventListener('kenigevents:event-dock-change',scheduleLowerStack);
+        window.visualViewport?.addEventListener('resize',scheduleLowerStack,{passive:true});
+        window.visualViewport?.addEventListener('scroll',scheduleLowerStack,{passive:true});
+        document.addEventListener('toggle',scheduleLowerStack,true);
+        document.addEventListener('kenigevents:island-layout',scheduleLowerStack);
+        // A fading dialog is observable before it is visually modal: the mutation
+        // from `hidden=false` / `.is-open` can land while opacity is still zero.
+        // Sync again when that same surface settles (or its fade is cancelled).
+        const syncLowerStackAfterMotion=(event: Event)=>{
+          const target=event.target;
+          if(!(target instanceof Element) || !target.matches('dialog,[aria-modal="true"],details[data-mobile-discovery-menu]')) return;
+          scheduleLowerStack();
+        };
+        document.addEventListener('transitionend',syncLowerStackAfterMotion,true);
+        document.addEventListener('transitioncancel',syncLowerStackAfterMotion,true);
+        const observer=new MutationObserver(scheduleLowerStack);
+        observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','class','aria-hidden']});
+        const observeLowerStack=()=>observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','class','aria-hidden']});
+        window.addEventListener('pagehide',()=>observer.disconnect());
+        window.addEventListener('pageshow',observeLowerStack);
+        updateLowerStack();
+      }
       Object.assign(window, {
         KenigEventsPackRelatedCardRows: packRelatedCardRows,
         KenigEventsRelatedCardMediaGeometry: relatedCardMediaGeometry,
