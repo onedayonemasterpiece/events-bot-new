@@ -272,3 +272,80 @@ async def test_gallery_unconfirmed_verdicts_and_current_source_identity(tmp_path
                                                   else 'optional_visual_review_uncertain') for row in rows)
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_terminal_download_recovers_full_gallery_before_publication(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from unittest.mock import AsyncMock
+    from models import JobOutbox, JobTask, JobStatus
+    import main
+    clock = datetime.now(timezone.utc)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None): return clock
+    monkeypatch.setattr(main, 'datetime', Clock)
+    monkeypatch.setattr(event_media, 'datetime', Clock)
+    monkeypatch.setenv('EVENT_MEDIA_REQUIRE_CDN', '0')
+    monkeypatch.setattr(main, '_rehydrate_missing_event_source_posters_for_telegraph', AsyncMock(return_value=0))
+    monkeypatch.setattr(main, 'schedule_event_update_tasks', AsyncMock())
+    monkeypatch.setattr(event_media, '_review_event_media_enrichment', AsyncMock(return_value=False))
+    db = Database(str(tmp_path / 'terminal-publication.sqlite'))
+    await db.init()
+    healthy, publications = False, []
+    async def download(poster):
+        assert healthy, 'terminal failure must wait until its existing due time'
+        index = int(poster.supabase_url.rsplit('/', 1)[1].split('.')[0])
+        image = Image.new('RGB', (200 + index * 20, 300), (index * 25, 50, 80))
+        ImageDraw.Draw(image).rectangle((index * 10, 20, index * 10 + 60, 100), fill='white')
+        out = io.BytesIO(); image.save(out, format='PNG')
+        return event_media.DownloadedPoster(out.getvalue(), 'image/png', poster.supabase_url)
+    async def review(**kwargs):
+        return {'images': [dict(poster_id=r.id, duplicate_of_id=None, decision='distinct',
+            duplicate_kind='none', confidence=0.99, semantic_conflict=False,
+            canonical_side='unknown', reason_code='different_photos') for r, _ in kwargs['gallery']]}
+    async def publish(event_id, *_args):
+        async with db.get_session() as session:
+            event = await session.get(Event, event_id)
+            publications.append(len(event.photo_urls))
+        return True
+    monkeypatch.setattr(event_media, '_download_poster', download)
+    monkeypatch.setattr(event_media, '_call_reviewer', review)
+    monkeypatch.setattr(main, 'JOB_HANDLERS', {'event_media_review': main.job_event_media_review,
+                                            'telegraph_build': publish})
+    try:
+        async with db.get_session() as session:
+            event = Event(title='Theatre', description='', source_text='', date='2099-01-09', time='19:00', location_name='Theatre')
+            session.add(event); await session.flush(); eid = event.id
+            await _apply_posters(session, eid, [PosterCandidate(supabase_url=f'https://static.example/{i}.png',
+                sha256=hashlib.sha256(str(i).encode()).hexdigest()) for i in range(5)])
+            for pair in (await session.execute(select(EventMediaPairReview).where(EventMediaPairReview.event_id == eid))).scalars():
+                pair.status, pair.attempts = 'unresolved', 3
+                pair.last_error = 'RuntimeError:event_media_download_failed:CERTIFICATE_VERIFY_FAILED'
+                pair.next_run_at = clock + timedelta(hours=1)
+                session.add(pair)
+            for job in (await session.execute(select(JobOutbox).where(JobOutbox.event_id == eid))).scalars():
+                job.next_run_at = clock - timedelta(seconds=1); session.add(job)
+            session.add(JobOutbox(event_id=eid, task=JobTask.telegraph_build,
+                next_run_at=clock, depends_on=f'event_media_review:{eid}'))
+            await session.commit()
+        await main._run_due_jobs_once(db, None, max_jobs=1)
+        async with db.get_session() as session:
+            jobs = (await session.execute(select(JobOutbox).where(JobOutbox.event_id == eid,
+                JobOutbox.task == JobTask.event_media_review))).scalars().all()
+            assert jobs and all(j.status != JobStatus.done for j in jobs)
+            assert any(j.status in (JobStatus.error, JobStatus.pending) for j in jobs)
+            assert len((await session.execute(select(EventPoster).where(EventPoster.event_id == eid))).scalars().all()) == 5
+        await main._run_due_jobs_once(db, None)
+        assert not publications
+        healthy = True
+        clock += timedelta(days=1, minutes=10)
+        for _ in range(3):
+            await main._run_due_jobs_once(db, None, max_jobs=1)
+            clock += timedelta(minutes=1)
+        assert publications == [5]
+        async with db.get_session() as session:
+            pairs = (await session.execute(select(EventMediaPairReview).where(EventMediaPairReview.event_id == eid))).scalars().all()
+            assert all(p.status == 'resolved' and p.attempts == 4 for p in pairs)
+    finally:
+        await db.close()

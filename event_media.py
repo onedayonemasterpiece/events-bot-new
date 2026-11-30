@@ -2450,7 +2450,10 @@ async def review_next_event_media_pair(event_id: int, db: Any, bot: Any = None) 
             EventMediaPairReview.event_id == int(event_id),
             EventMediaPairReview.left_poster_id.in_([r.id for r in rows]),
             EventMediaPairReview.right_poster_id.in_([r.id for r in rows]),
-            EventMediaPairReview.status.in_(("pending", "deferred")),
+            # Pending source images mean download never completed. Revisit their
+            # exhausted review at its existing due time; optional vision outcomes
+            # already approve downloaded images and take the enrichment branch.
+            EventMediaPairReview.status.in_(("pending", "deferred", "unresolved")),
             or_(EventMediaPairReview.next_run_at.is_(None), EventMediaPairReview.next_run_at <= now),
         ))).scalars())
         if not reviews:

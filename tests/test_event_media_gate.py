@@ -2610,7 +2610,9 @@ async def test_separate_media_jobs_do_not_reimport_unchanged_missing_source(tmp_
         event = await session.get(Event, eid)
         assert event.photo_urls == [display]
     add_fresh = True
-    await main.job_event_media_review(eid, db, None)
+    # The review mock leaves the new source pending: do not mark media ready.
+    with pytest.raises(RuntimeError, match="event_media_cdn_materialization_pending"):
+        await main.job_event_media_review(eid, db, None)
     assert fresh in downloads
     assert downloads.count(missing) == count
     recovered = True
