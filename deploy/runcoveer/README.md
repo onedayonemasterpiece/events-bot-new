@@ -1,5 +1,13 @@
 # RunCoveer deployment
 
+## Related verifier input release, prepared 2026-11-30
+
+Events image: `runcoveer/events:static-judge-period-20261130`; rollback:
+`runcoveer/events:static-existing-bucket-20261130`. Includes PR 1160 period/time
+serialization and compatible incremental audit keys. Preserve the actual live
+root-promotion hold (`0`), public main stub, data and active build receipts.
+An image pin is preparation; verify exact-main delivery and ordinary new judgments.
+
 ## NFC and gallery recovery release, prepared 2026-11-30
 
 Events image: `runcoveer/events:static-nfc-gallery-20261130`; rollback:
