@@ -4193,6 +4193,8 @@ def _related_audit_event_block(event: dict[str, Any], *, tag: str, fact_max_char
         f"<venue>{venue}</venue>\n"
         f"<city>{city}</city>\n"
         f"<date>{date}</date>\n"
+        f"<end_date>{_related_audit_text(event.get('end_date') or '', max_chars=40)}</end_date>\n"
+        f"<time>{_related_audit_text(event.get('start_time') or '', max_chars=40)}</time>\n"
         f"</{tag}>"
     )
 
@@ -4469,6 +4471,18 @@ def gemma_related_policy_signature(*, model: str) -> str:
     return hashlib.sha1(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def gemma_related_event_fingerprints(events, cache):
+    # Legacy cache keys omit time. Keep their initial time as the baseline;
+    # subsequent edits invalidate only requests containing the edited event.
+    baselines = cache.setdefault("gemma_time_baselines", {})
+    return {
+        str(event["id"]): event_fingerprint(event) + (
+            f":{event.get('start_time') or ''}"
+            if event.get("start_time") != baselines.setdefault(str(event["id"]), event.get("start_time")) else "")
+        for event in events
+    }
+
+
 def gemma_related_audit_cache_key(*, model, policy_signature, anchor_id, fingerprints, candidate_ids):
     return hashlib.sha1(json.dumps({
         "model": model,
@@ -4546,7 +4560,7 @@ def maybe_apply_gemma_audit(
         return chains, meta
     by_id = {int(event["id"]): event for event in events}
     audit_cache = cache.setdefault("gemma_audit_cache", {})
-    fingerprints = {str(event["id"]): event_fingerprint(event) for event in events}
+    fingerprints = gemma_related_event_fingerprints(events, cache)
     candidate_limit = int(meta["retry_policy"]["candidate_limit"])
     pass_count = int(meta["retry_policy"].get("pass_count") or 1)
     total_candidate_limit = candidate_limit * pass_count
@@ -5008,6 +5022,7 @@ def build_related(
              or (cache.get("graph_reciprocity") or {}).get("event_count") == len(events))
     )
     gemma_policy_signature = gemma_related_policy_signature(model=gemma_model) if gemma_verify else None
+    audit_fingerprints = gemma_related_event_fingerprints(events, cache)
     candidate_limit = max(6, min(12, int(os.getenv("STATIC_SITE_GEMMA_RELATED_CANDIDATE_LIMIT", "10") or "10")))
     pass_count = max(1, min(3, int(os.getenv("STATIC_SITE_GEMMA_RELATED_PASSES", "2") or "2")))
     cached_verified_event_ids = {
@@ -5027,7 +5042,7 @@ def build_related(
             top_ids = [int(item["event_id"]) for item in chain[:candidate_limit * pass_count]]
             full_key = gemma_related_audit_cache_key(
                 model=gemma_model, policy_signature=gemma_policy_signature,
-                anchor_id=event_id, fingerprints=fingerprints, candidate_ids=top_ids)
+                anchor_id=event_id, fingerprints=audit_fingerprints, candidate_ids=top_ids)
             if not top_ids or gemma_audit_complete(audit_cache.get(full_key), top_ids):
                 eligible_verified_ids.add(event_id)
         cached_verified_event_ids = eligible_verified_ids
@@ -5187,7 +5202,7 @@ def build_related(
         audit_keys = {
             int(anchor): gemma_related_audit_cache_key(
                 model=gemma_model, policy_signature=gemma_policy_signature, anchor_id=anchor,
-                fingerprints=fingerprints, candidate_ids=[int(item["event_id"]) for item in chain[:candidate_limit * pass_count]])
+                fingerprints=audit_fingerprints, candidate_ids=[int(item["event_id"]) for item in chain[:candidate_limit * pass_count]])
             for anchor, chain in raw_chains_for_cache.items()
         }
         retained_keys = set(audit_keys.values())
@@ -5196,7 +5211,7 @@ def build_related(
             retained_keys.update(
                 gemma_related_audit_cache_key(
                     model=gemma_model, policy_signature=gemma_policy_signature, anchor_id=anchor,
-                    fingerprints=fingerprints, candidate_ids=top_ids[offset:offset + candidate_limit])
+                    fingerprints=audit_fingerprints, candidate_ids=top_ids[offset:offset + candidate_limit])
                 for offset in range(0, len(top_ids), candidate_limit))
         retained_keys &= (cache.get("gemma_audit_cache") or {}).keys()
         cache["gemma_audit_cache"] = {key: cache["gemma_audit_cache"][key] for key in retained_keys}
@@ -5230,6 +5245,7 @@ def build_related(
         "graph_reciprocity": graph_meta,
         "retrieval_receipt": retrieval_receipt,
         "gemma_audit_cache": cache.get("gemma_audit_cache", {}),
+        "gemma_time_baselines": cache.get("gemma_time_baselines", {}),
         "gemma_verification": gemma_meta,
         "gemma_verified_model": (
             gemma_model

@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Fixed: the existing related-event verifier receives event end dates and start times; time edits invalidate only its request cache while preserving the catalog fingerprint and incremental anchor scope. Live semantic quality remains to be checked.
+
 - Fixed: atomic publication smoke preserves the existing prelaunch home and its assets while verifying the new listing pages, instead of rolling back a correct release because the home is intentionally held.
 
 - Fixed: frozen production/related exports use the vector producer's probe-free image projection so network image dimensions cannot change the exact Search catalog revision; prepare the matching immutable Events image pin.

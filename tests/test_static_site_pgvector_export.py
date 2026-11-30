@@ -60,16 +60,20 @@ def test_build_gemma_related_audit_prompt_is_compact_and_xml_escaped() -> None:
         "summary": "Про город & людей",
         "venue_name": "Сигнал",
         "city": "Калининград",
-        "start_date": "2026-07-01",
+        "start_date": "2026-12-01",
+        "end_date": "2026-12-30",
+        "start_time": "11:00",
     }
     candidate = {
         "id": 11,
         "title": "Похожее",
         "event_type": "лекция",
-        "summary": "Другая лекция",
+        "summary": "Фотосессия без Деда Мороза",
         "venue_name": "Сигнал",
         "city": "Калининград",
-        "start_date": "2026-07-02",
+        "start_date": "2026-12-02",
+        "end_date": "2026-12-02",
+        "start_time": "14:00 < 15:00",
     }
     prompt = exporter.build_gemma_related_audit_prompt(
         anchor=anchor,
@@ -82,6 +86,10 @@ def test_build_gemma_related_audit_prompt_is_compact_and_xml_escaped() -> None:
     assert "similarity_class" in prompt
     assert "confidence" in prompt
     assert "reason_codes" not in prompt
+    assert "2026-12-30" in prompt
+    assert "11:00" in prompt
+    assert "14:00 &lt; 15:00" in prompt
+    assert "Фотосессия без Деда Мороза" in prompt
     assert len(prompt) < 2100
 
 

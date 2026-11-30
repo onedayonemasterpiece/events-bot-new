@@ -17,15 +17,15 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
     monkeypatch.setenv('GOOGLE_API_KEY4', 'test-only')
     monkeypatch.setenv('STATIC_SITE_GEMMA_RELATED_PASSES', '1')
     db = sqlite3.connect(tmp_path / 'catalog.sqlite')
-    db.execute('CREATE TABLE event(id INTEGER PRIMARY KEY, title TEXT)')
-    db.executemany('INSERT INTO event VALUES (?, ?)',
+    db.execute('CREATE TABLE event(id INTEGER PRIMARY KEY, title TEXT, time TEXT)')
+    db.executemany('INSERT INTO event(id,title) VALUES (?, ?)',
                    [(i, f'Программа {i}') for i in range(1, 725)])
     db.commit()
 
     def catalog():
         return [dict(id=row[0], title=row[1], start_date='2026-11-20',
-                     lifecycle_status='active', ticket={})
-                for row in db.execute('SELECT id, title FROM event ORDER BY id')]
+                     lifecycle_status='active', ticket={}, start_time=row[2])
+                for row in db.execute('SELECT id, title, time FROM event ORDER BY id')]
 
     cache_path = tmp_path / 'cache.json'
     old = catalog()
@@ -67,7 +67,7 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
             kwargs['anchor_ids'] = set(anchors or [])
         return exporter.build_related(catalog(), **kwargs)
 
-    db.execute("INSERT INTO event VALUES (725, 'Новая программа')")
+    db.execute("INSERT INTO event(id,title) VALUES (725, 'Новая программа')")
     db.commit()
     result = run()
     assert retrieval == audits == [725]
@@ -79,7 +79,7 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
     assert warm["gemma_verification"]["status"] == "partial"
     assert retrieval == audits == [725], 'unchanged publication must not repeat retrieval/audit'
 
-    db.executemany('INSERT INTO event VALUES (?, ?)',
+    db.executemany('INSERT INTO event(id,title) VALUES (?, ?)',
                    [(i, f'Новая программа {i}') for i in (726, 727, 728)])
     db.commit()
     partial = run(cap=2)
@@ -89,7 +89,7 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
                  if saved['event_fingerprints'].get(str(event['id'])) != exporter.event_fingerprint(event)]
     assert len(remainder) == 1
     assert not partial['related'][str(remainder[0])]['strict_verified']
-    db.execute("INSERT INTO event VALUES (729, 'Ещё новая программа')")
+    db.execute("INSERT INTO event(id,title) VALUES (729, 'Ещё новая программа')")
     db.commit()
     final = run(cap=2, anchors={726, 727, 728, 729})
     assert len(audits) == 5
@@ -105,6 +105,18 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
     completed = run(anchors={725, 726, 727, 728, 729})
     assert all(completed['related'][str(i)]['strict_verified'] for i in (1, 725, 726, 727, 728, 729))
     assert completed['related']['117']['strict_verified']
+    before_time_calls = len(audits), len(retrieval)
+    before_time_fingerprints = json.loads(cache_path.read_text())['event_fingerprints']
+    db.execute("UPDATE event SET time='15:00' WHERE id=725")
+    db.commit()
+    retimed = run(anchors={725})
+    assert (len(audits), len(retrieval)) == (before_time_calls[0] + 1, before_time_calls[1] + 1)
+    assert audits[-1] == retrieval[-1] == 725, 'time edit must recheck only the selected anchor'
+    assert retimed['related']['725']['strict_verified']
+    assert retimed['related']['117']['strict_verified']
+    assert json.loads(cache_path.read_text())['event_fingerprints'] == before_time_fingerprints
+    run(anchors={725})
+    assert (len(audits), len(retrieval)) == (before_time_calls[0] + 1, before_time_calls[1] + 1)
     # A policy edit cannot relabel stale old verdicts as globally current.
     before_policy_calls = len(audits), len(retrieval)
     signature = exporter.gemma_related_policy_signature
@@ -385,3 +397,57 @@ def test_missing_old_fingerprints_do_not_create_a_cold_audit_tail(tmp_path, monk
     count = len(audits)
     run(set())
     assert len(audits) == count
+
+
+def test_legacy_timed_cache_stays_warm_then_tracks_time_edits(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        'related_legacy_times', os.getenv('RELATED_EXPORTER_PATH') or
+        Path(__file__).resolve().parents[1] / 'site/scripts/export-production-preview-data.py')
+    exporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exporter)
+    monkeypatch.setenv('GOOGLE_API_KEY4', 'test-only')
+    monkeypatch.setenv('STATIC_SITE_GEMMA_RELATED_PASSES', '1')
+    events = [dict(id=i, title=f'Programme {i}', start_date='2026-12-01',
+                   start_time='11:00' if i < 3 else None) for i in (1, 2, 3)]
+    calls = []
+
+    def retrieve(_events, **kwargs):
+        kwargs['graph_meta_out'].update(event_count=3)
+        return {str(i): [dict(event_id=1 if i != 1 else 2, score=.9)] for i in (1, 2, 3)}
+
+    def audit(**kwargs):
+        calls.append(kwargs['anchor']['id'])
+        return {event['id']: dict(llm_semantic_score=.9, confidence=.9,
+                reject=False, similarity_class='highly_similar') for event in kwargs['candidates']}
+
+    monkeypatch.setattr(exporter, 'build_pgvector_related_chain', retrieve)
+    monkeypatch.setattr(exporter, 'call_gemma_related_audit', audit)
+    path = tmp_path / 'cache.json'
+    # Generated by exact parent 3fd48e3e exporter with mocked retrieval/model.
+    fixture = Path(__file__).parent / 'fixtures/related-legacy-timed-cache.json'
+    for scope in (None, {3}):
+        path.write_text(fixture.read_text())
+        calls.clear()
+        kwargs = dict(current_date='2026-11-30', related_mode='pgvector',
+                      cache_path=path, gemma_verify=True, gemma_max_anchors=1,
+                      audit_priority_ids={3}, anchor_ids=scope)
+        warm = exporter.build_related(events, **kwargs)
+        assert calls == [], 'unchanged parent-built timed cache must stay warm'
+        assert warm['strict_verified_related']
+        events[2]['start_time'] = '14:00'
+        edited = exporter.build_related(events, **kwargs)
+        assert calls == [3], 'only the time-edited request needs a new verdict'
+        assert edited['strict_verified_related']
+        exporter.build_related(events, **kwargs)
+        assert calls == [3], 'unchanged repeat must reuse the verdict'
+        events[2]['start_time'] = None
+        exporter.build_related(events, **kwargs)
+        assert calls == [3, 3], 'reverting time needs a verdict after old-key retention pruned it'
+        events[1]['start_time'] = None
+        kwargs['anchor_ids'] = {2}
+        cleared = exporter.build_related(events, **kwargs)
+        assert calls == [3, 3, 2], 'timed to empty must invalidate the selected request'
+        assert not cleared['related']['1']['strict_verified'], 'timed peer edit invalidates dependent verdict'
+        exporter.build_related(events, **kwargs)
+        assert calls == [3, 3, 2]
+        events[1]['start_time'] = '11:00'

@@ -143,3 +143,28 @@ Root совместил ветку PR1045 с main3e87c521b1d22e5803551340dd3fc0b
 На одинаковых объединённых тестах с прежним exporter main: 8 FAIL /39 PASS за23.99s. С объединённым exporter:47 PASS за9.84s. Оба прогона выполнены на RunCoveer в изолированном контейнере с network none и tmpfs, без production DB/env и без provider вызовов: tests/test_static_site_pgvector_export.py и tests/test_related_anchor_scope.py. Логи сохранены в retained task artifacts, verify-gemma1045-integration-20261117/before.log и after.log. Provider path audit PASS: unapproved0, allowlisted_debt0.
 
 Это проверка реализации; новое развёртывание и приёмка обычного related run ещё не выполнялись. Lite PR1057, vector PR1046 и programme PR1052 в изменение не включены. Исходные разрешённые provider попытки, cache и policy сохранены; новых механизмов нет. Инцидент остаётся открыт до проверки новой публикации.
+
+
+## 30 November: preserve period and time in verifier input
+
+The serializer omitted canonical `end_date` and `start_time`. The existing
+compact/XML regression now carries a December period and a separate photo
+session, including the negative fact and escaped time text. The prior source
+fails the period assertion. Both fields now reach the existing model input;
+no deterministic semantic classifier or ranking change is introduced.
+
+Time is included in the existing model-request cache identity, at lookup,
+verification and retention. The general event fingerprint, policy version,
+anchor selector and retry budget remain unchanged. On a warm 729-event
+fixture, a time-only edit checks the selected anchor once, the next run does
+no provider calls, and the persisted catalog fingerprints remain identical.
+Untimed historical cache identities remain compatible. Historical verdicts
+are not recomputed en masse.
+
+The two profile suites pass 49 tests offline. This verifies input delivery
+and incremental cache behavior, not improved model judgments. No live bank,
+production release, data repair or old VK edit was performed. The incident
+remains open pending source review and ordinary live semantic acceptance.
+
+
+PR 1160 review correction (30 November): exact first revision fe2887b2 invalidated all legacy requests containing timed events. The revised consumer retains legacy identities using initial per-event time baselines in the existing cache, then invalidates requests when their time differs. This is metadata in the same cache, not a second cache or a global policy/catalog fingerprint change. A parent-generated timed cache fixture now covers both full and scoped unchanged runs, a time edit and a no-call repeat. 50 profile tests pass offline. Production net +16 exceeds the original +4 budget by 12; this increase is explicitly submitted for independent simplicity review before release. Limitation: old caches contain no historical time, so edits before the first baseline capture cannot be distinguished from unchanged legacy input. Existing verdicts are preserved, not relabelled as newly judged with the added period/time facts. No live model bank or deployment was performed.
