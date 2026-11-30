@@ -1,5 +1,48 @@
 ## [Unreleased]
 
+- Fixed: atomic publication smoke preserves the existing prelaunch home and its assets while verifying the new listing pages, instead of rolling back a correct release because the home is intentionally held.
+
+- Fixed: frozen production/related exports use the vector producer's probe-free image projection so network image dimensions cannot change the exact Search catalog revision; prepare the matching immutable Events image pin.
+
+- Fixed: event detail ID lookup preserves the final archived record without rebuilding and sorting the entire detail catalog for every recommendation lookup.
+
+- Fixed: static occurrence rendering avoids sorting the full catalog and rebuilding its identity index when an event has no linked dates; occurrence validation and card results remain unchanged.
+
+- Operations: prepare the immutable Events image for reviewed gallery recovery and NFC production validation fixes.
+
+- Fixed: production validation preserves the standalone NFC VK page’s required noindex/no-referrer policy while keeping public listings indexable.
+- Fixed: gallery review respects due times, keeps publication waiting for pending source images and resumes failed downloads through the existing retry after transport recovery; no seed-only first carousel or discarded originals.
+
+- Operations: prepare the Events image pin for the current-catalog validation release and include its no-control regression in the existing browser-gate test command; public site acceptance remains separate.
+
+- Fixed: retain listing CSS, accepted mobile event markup and transport ICS/link checks for current catalogs without the historical preview control event; browser spatial-keyboard checks use the selected current-catalog specimen.
+
+- Fixed: current full-catalog preview checks no longer demand expired historical control events; the synthetic occurrence lab keeps its frozen schedule after its example dates pass. Production and candidate browser gates remain required.
+
+- Tests: static handoff forwarding uses an explicit source revision so it also runs in the Git-free production image.
+
+- Fixed: source refresh removes unsupported automatic collection facts while preserving manual decisions and historical receipts for warm restoration.
+- Fixed: permanent recovery rejection finishes the exact terminal failed static-site claim, allowing the ordinary queue to continue.
+- Fixed: atomic root publication creates shared immutable Astro assets before switching root weights.
+
+- Fixed: восстановление full production-candidate Smart Update с сохранением related cache, VK readiness и bounded debounce.
+
+- Fixed: отложенные VK-комментарии ищут пост по фактически отправленному заголовку, сохраняя корректную связь при последующем изменении названия события.
+
+- Fixed: фоновая BGE-проверка возраста события больше не удерживает общую очередь календарных и похожих VK-комментариев; прежние batch, повторы и прогресс сохранены.
+
+- Fixed: похожие события и другие даты для нового VK-поста проверяются относительно выбранного времени публикации; карточка, текст и комментарий сохраняют одну выборку и один слот.
+
+- Fixed: общие PNG/WebP медальона Третьяковки сохраняют круглый фон и прозрачные углы канонического SVG; новые VK/TG карточки больше не получают кремовый квадрат.
+
+- Fixed: Telegram import сохраняет подтверждённый адрес с дробным номером дома и не заменяет корректную извлечённую площадку соседней; конфликт известного имени и адреса по-прежнему исправляется по исходному сообщению и OCR.
+
+- Fixed: подбор видео больше не присваивает событию сырые фотографии общего поста в обход назначения афиш; недостающая галерея обрабатывается существующим media worker с сохранением срока повтора.
+
+- Fixed: просроченное задание первичной VK-публикации завершается до ожидания похожих событий и проверки VK-доступа; будущие и продолжающиеся события сохраняют прежнее ожидание готовой карточки.
+
+- Fixed: восстановлены утверждённые состояния «Для меня» и панели «Сегодня»; единый остров главной не обрезает ссылки на планшете, архивные карточки получают свой JSON, ошибка фоновой загрузки share не оставляет необработанное исключение. Существующий поиск и шаблон события сохранены.
+
 - Fixed: зависший первичный вызов проверки идентичности события завершается раньше общего срока, оставляя возможность штатной резервной модели; общий лимит, число попыток и сохранение неопределённого результата не меняются. Таймаут отдельного запроса не меняет настройки параллельных вызовов.
 
 - Fixed: новые VK-анонсы без точного времени не резервируются после последнего подтверждённого дня события; тот же срок применяется к первичной CTA-публикации. Точный срок начала событий со временем сохранён; отказ без URL не помечает первую публикацию выполненной.

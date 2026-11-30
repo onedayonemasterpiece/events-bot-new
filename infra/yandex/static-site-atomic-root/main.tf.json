@@ -9,12 +9,13 @@
     "subnet_b": {"type":"string"},
     "certificate_id": {"type":"string"},
     "storage_ca_pem": {"type":"string","description":"Independently verified trust CA chain for storage.yandexcloud.net"},
-    "publisher_storage_sa_id": {"type":"string"},
-    "restricted_log_group_id": {"type":"string"},
     "arl_requests_per_minute": {"type":"number","description":"Measured and reviewed request budget, no guessed default"},
     "waf_anomaly_score": {"type":"number","description":"Approved OWASP inbound score, no guessed default"}
   },
   "resource": {
+    "yandex_iam_service_account": {
+      "root_publisher": {"name":"kenigevents-root-publisher","folder_id":"b1g5tck18cgqtjb7rn3s","description":"Two root buckets only; no folder role grants"}
+    },
     "yandex_storage_bucket": {
       "root": {
         "for_each": "${toset([\"blue\",\"green\"])}",
@@ -24,7 +25,7 @@
         "force_destroy": false,
         "versioning": [{"enabled":true}],
         "anonymous_access_flags": [{"read":true,"list":true,"config_read":false}],
-        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={CanonicalUser=var.publisher_storage_sa_id},Action=[\"s3:ListBucket\"],Resource=[\"arn:aws:s3:::kenigevents-root-${each.key}\"]},{Effect=\"Allow\",Principal={CanonicalUser=var.publisher_storage_sa_id},Action=[\"s3:GetObject\",\"s3:PutObject\",\"s3:DeleteObject\"],Resource=[\"arn:aws:s3:::kenigevents-root-${each.key}/*\"]}]})}",
+        "policy": "${jsonencode({Version=\"2012-10-17\",Statement=[{Effect=\"Allow\",Principal={CanonicalUser=yandex_iam_service_account.root_publisher.id},Action=[\"s3:ListBucket\"],Resource=[\"arn:aws:s3:::kenigevents-root-${each.key}\"]},{Effect=\"Allow\",Principal={CanonicalUser=yandex_iam_service_account.root_publisher.id},Action=[\"s3:GetObject\",\"s3:PutObject\",\"s3:DeleteObject\"],Resource=[\"arn:aws:s3:::kenigevents-root-${each.key}/*\"]}]})}",
         "lifecycle": {"prevent_destroy":true}
       }
     },
@@ -116,7 +117,7 @@
           {"name":"waf","priority":88888,"dry_run":true,"waf":[{"mode":"API","waf_profile_id":"${yandex_sws_waf_profile.root.id}"}]},
           {"name":"smart-protection","priority":99999,"dry_run":true,"smart_protection":[{"mode":"API"}]}
         ],
-        "log_options": [{"enable":true,"log_group_id":"${var.restricted_log_group_id}"}]
+        "log_options": [{"enable":true,"outputs":["MONIUM"]}]
       }
     },
     "yandex_alb_virtual_host": {
@@ -126,6 +127,22 @@
         "authority": ["kenigevents.ru"],
         "route_options": [{"security_profile_id":"${yandex_sws_security_profile.root.id}"}],
         "route": [
+          {
+            "name": "preserved-home",
+            "disable_security_profile": false,
+            "http_route": [{
+              "http_match": [{"http_method":["GET","HEAD","OPTIONS"],"path":[{"regex":"^/(?:index\\.html)?$"}]}],
+              "http_route_action": [{"backend_group_id":"${yandex_alb_backend_group.shared.id}","host_rewrite":"storage.yandexcloud.net","regex_rewrite":[{"regex":"^/(?:index\\.html)?$","substitute":"/kenigevents.ru/index.html"}]}]
+            }]
+          },
+          {
+            "name": "preserved-home-assets",
+            "disable_security_profile": false,
+            "http_route": [{
+              "http_match": [{"http_method":["GET","HEAD","OPTIONS"],"path":[{"regex":"^/assets/(?:prelaunch/prelaunch-scene-(?:desktop|mobile)\\.webp|pwa/announcements-brand-v2-(?:192|512)\\.png)$"}]}],
+              "http_route_action": [{"backend_group_id":"${yandex_alb_backend_group.shared.id}","host_rewrite":"storage.yandexcloud.net","regex_rewrite":[{"regex":"^(/assets/.*)$","substitute":"/kenigevents.ru\\1"}]}]
+            }]
+          },
           {
             "name": "shared-directory",
             "disable_security_profile": false,
@@ -205,12 +222,13 @@
             "http": [{"redirects":[{"http_to_https":true}]}]
           }
         ],
-        "log_options": [{"disable":false,"log_group_id":"${var.restricted_log_group_id}","discard_rule":[{"http_code_intervals":["2XX"],"discard_percent":90}]}],
+        "log_options": [{"disable":false,"discard_rule":[{"http_code_intervals":["2XX"],"discard_percent":90}]}],
         "lifecycle": {"prevent_destroy":true}
       }
     }
   },
   "output": {
+    "root_publisher_storage_sa_id": {"value":"${yandex_iam_service_account.root_publisher.id}"},
     "root_backend_group_id": {"value":"${yandex_alb_backend_group.root.id}"},
     "alb_ipv4": {"value":"${yandex_vpc_address.root.external_ipv4_address[0].address}"}
   }

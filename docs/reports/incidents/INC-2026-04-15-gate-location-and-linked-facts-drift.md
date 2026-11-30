@@ -103,3 +103,98 @@ Customer-visible Telegraph event pages were published with the wrong gate venue 
 - The venue layer now requires explicit gate-family grounding instead of generic `ворота` collapsing.
 - The fact layer now rejects unsupported sensitive claims before fact-first rebuild.
 - The incident record itself becomes a mandatory regression contract for future gate-location or linked-source import changes.
+
+### 2026-11-28 explicit address preservation
+
+The original source/OCR correction remains required. A controlled archive-tour
+case exposed valid `Мира 9/11` being discarded as a date and an inflected venue
+being replaced by a neighbouring digest venue. Address support now respects
+the existing curated name/address identity; it cannot protect a wrong known
+name with another venue's address. The original Ecodvor OCR control and an
+added false `raw_excerpt` control retain source-owned grounding. This does not
+establish the missing historical extraction answer or repair wrong primary data.
+
+### 2026-11-28: Tretyakovka shared raster fallback shape
+
+Actual ordinary VK post16440 (event11582) showed two Tretyakovka medallions on
+opaque cream squares. Both shared 512px PNG/WebP had alpha255 in every pixel,
+while the canonical SVG already had a circular field and transparent corners.
+Regenerated only those raster fallbacks from that SVG, preserving the shared
+identity, gold ring, dimensions and renderer. No consumer mask, manifest change,
+state or provider call was added. Pixel check: corners alpha0, alpha range0–255,
+PNG and lossless WebP RGBA identical. Offline actual-frozen card preview passed root and independent visual review.
+Merge, deployment and a new actual public-card check have not run yet; old VK
+posts and comments remain untouched. Retained evidence: tretyakov-fallback-pixels-20261128.json.
+
+### 2026-11-28: peers expire before a postponed post publishes
+
+Actual16445 for11531 published28Nov18:40UTC with peers10399/10841 starting
+28Nov17:00UTC. The card and related payload were prepared27Nov04:44UTC.
+At preparation those events were future; the slot was reserved after selection.
+Their semantic identity is not inferred from title alone. The old square badge
+on this card was also uploaded before1133; it is not an AFTER1133 render.
+
+The normal create job now reserves the existing slot once before presentation,
+uses existing canonical date/start eligibility with that reference time, and
+forwards the same slot through public CTA/plain posting. No vector/model rule,
+queue, provider call, historical edit or comment re-selection was added.
+Production net+14/budget30. Distinguishing controlled-clock case includes one
+peer expiring before the slot and another still future. Baseline selects both;
+the corrected path must keep only the future peer and reserve once. Public
+CTA fallback must reuse an explicit slot. Tests/review/release are recorded
+separately; this entry does not claim deployment or new-public acceptance.
+Treat as regression guard when selecting peers before scheduling media.
+
+Offline verification: valid controlled-clock BEFORE fails on an expired peer;
+AFTER/regression130 PASS,4 known CAPTCHA priority cases deselected. Final
+missing-image/selection/real-gallery boundaries3 PASS. Independent SOURCE and
+simplicity PASS after carrying the timestamp through the real public CTA adapter.
+No model/provider call was run. Release and new-public acceptance not started.
+
+
+### 2026-11-28: age batch holds unrelated calendar dispatcher
+
+Mechanical queue ownership defect, not a semantic change. Production age job173389
+held the common dispatcher18:40:00.922–18:43:13.355UTC. Calendar171114 was
+due18:40:43.134 but began18:43:15.674. It completed20seconds later with one
+correct ICS/comment; total delay23:35 failed the3–20minute contract. The earlier
+600second retry backoff is a separate contributor, and its failed transport
+phase remains open; this fix does not claim to solve every timing failure.
+
+The existing APScheduler now owns due age rows outside the common comment lock.
+It awaits the original full batch/import and outbox result/error handling.
+An atomic conditional claim excludes another running age batch. General and
+manual dispatchers exclude age, including the interactive next-run query;
+calendar and related comments retain their shared serialization. The previous
+event progress notifier is shared between both owners. No new provider, queue,
+state, flag, retry policy or remote handoff was introduced.
+
+Offline acceptance holds the age handler while a newly due calendar and related
+comment run once in order, checks a competing age owner, and checks both successful
+completion and existing error/retry/progress. Original common-lock ownership
+fails while waiting for the calendar; the corrected owner lets it run before age
+returns. Source/simplicity review accepted54 net production lines against80.
+Release and new natural overlapping-age/public-comment timing remain open until
+recorded after rollout; old posts/comments are not replayed or changed.
+
+
+### 2026-11-28: delayed comment identity uses a mutable title
+
+Mechanical publication identity defect. Event11576 has stored16323 unavailable
+through wall.getById and two failed comment jobs. A same-slot public16439 has
+the initial candidate32837 title, while current Event uses a later candidate
+32911 title. These observations do not establish physical16323→16439 mapping
+and do not authorize old replay/backfill.
+
+The normal producer sends Event.title unchanged as the first header. Comment
+resolver later compared it against current mutable Event.title, with no sent
+header in durable payload. Offline actual post_to_vk followed by canonical
+title change reproduced selection of a wrong current-title decoy in the same
+slot, including when the sent title was absent or ambiguous.
+
+One exact sent first header is now retained in the existing calendar payload;
+both comment kinds reuse that record with exact old URL and planned timestamp.
+A present sent header is authoritative; failure to match it cannot fall back to
+a new canonical title. Existing slot/owner/unique matching remains. No fuzzy
+match, semantic model, second queue or duplicate sent-title copy is introduced.
+Legacy payloads keep their existing behavior and are not backfilled.

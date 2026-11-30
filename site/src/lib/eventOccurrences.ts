@@ -216,10 +216,10 @@ export function resolveOccurrenceFamily(
   catalog: PreviewEvent[],
   options: { currentDate?: string; includePast?: boolean } = {},
 ): OccurrenceFamily {
-  const byId = new Map(catalog.map((event) => [Number(event.id), event]));
   const explicitIds = Array.from(new Set((current.other_date_ids || [])
     .map(Number)
     .filter((id) => Number.isFinite(id) && id !== current.id)));
+  const byId = new Map(explicitIds.length ? catalog.map((event) => [Number(event.id), event] as const) : []);
   const issues: OccurrenceIssue[] = [];
   const candidates: PreviewEvent[] = [];
 

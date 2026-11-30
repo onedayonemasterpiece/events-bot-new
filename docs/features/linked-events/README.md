@@ -451,3 +451,22 @@ Source-avatar medallions retain original source identity rather than the publish
 ### Фестивальная страница и общий worker
 
 Перед переводом festival_pages в running общий worker использует уже существующий heavy_operation в режиме try. Занятая импортом блокировка оставляет due-задание без изменения status, attempts и времени; worker продолжает другие готовые задачи. Следующий обычный цикл повторно рассматривает его, без нового таймера или retry-состояния. Успешно полученная блокировка удерживается через handler и сохранение результата; внутренний sync_festival_page остаётся reentrant и direct callers сохраняют прежнюю защиту create/recreate. Другие типы задач и существующий интервал worker не меняются. Это не отменяет задержки внутри уже выполняющегося внешнего запроса или другие виды head-of-line blocking.
+
+### Planned VK publication eligibility (2026-11-28)
+
+The normal first-publication job reserves its existing VK slot before choosing
+related events or other dates. Both lists use the existing canonical date/start
+publication predicates at that reserved time, so a peer that starts while the
+post waits in the postponed queue cannot enter its frozen card/body/comment.
+The same slot reaches both public CTA and plain-post fallback; no second slot
+is reserved. Immediate publication keeps current-time eligibility. Already
+prepared/published posts and their frozen comments are not rewritten.
+
+Для delayed VK comment identity исходный заголовок первой непустой строки
+отправленного сообщения сохраняется один раз в payload календарного JobOutbox
+(`post_title`). Календарный и похожий комментарии используют одну эту квитанцию,
+связанную с точными `post_url` и `publish_date`. Каноническое название события
+может измениться во время ожидания и не заменяет сохранённый заголовок публикации.
+Если историческое задание не содержит этого поля, остаётся прежний путь; старые
+задания и комментарии автоматически не переписываются. Exact minute, owner и
+единственность найденного публичного поста по-прежнему обязательны.

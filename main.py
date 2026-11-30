@@ -15370,7 +15370,7 @@ def _static_site_coalesced_next_run(
 ) -> datetime:
     """Return the schedule caused by *this* incoming static-build request.
 
-    Smart Update uses a strict trailing quiet window.  Historical trigger
+    Smart Update uses a bounded trailing quiet window. Historical trigger
     evidence is deliberately ignored here: merging a previous operator or
     calendar request into the payload must not make a later Smart Update
     immediate.  Conversely, an incoming immediate override pulls the one
@@ -15390,7 +15390,14 @@ def _static_site_coalesced_next_run(
         effect_at = _sqlite_parse_datetime(latest_effect)
     except (TypeError, ValueError):
         effect_at = now
-    return effect_at + timedelta(minutes=15)
+    try:
+        first_effect_at = _sqlite_parse_datetime(effect_evidence.get("first_effect_at") or latest_effect)
+    except (TypeError, ValueError):
+        first_effect_at = effect_at
+    return min(
+        effect_at + timedelta(minutes=15),
+        first_effect_at + timedelta(seconds=max(900, _env_int("STATIC_SITE_MAX_DEBOUNCE_SECONDS", 1800))),
+    )
 
 
 def _static_site_initial_next_run(
@@ -15470,7 +15477,12 @@ async def _enqueue_static_site_build_atomic(
             if active_state and active_state["active_job_id"]
             else None
         )
-        if running is not None:
+        if running is None and os.getenv("STATIC_SITE_BUILD_PROFILE") == "production-candidate":
+            running = next((row for row in rows if int(row["id"]) == active_job_id), None)
+            if running is not None:
+                # A deferred remote owner has immutable inputs; new effects belong to its follow-up.
+                pending = next((row for row in rows if int(row["id"]) != active_job_id and row["status"] == "pending"), None)
+        if running is not None and running["status"] == "running":
             updated_at = _sqlite_parse_datetime(running["updated_at"])
             stale_after = int(JOB_MAX_RUNTIME.get(JobTask.static_site_build, 14400))
             if (now - updated_at).total_seconds() > stale_after:
@@ -15516,7 +15528,7 @@ async def _enqueue_static_site_build_atomic(
                     incoming_immediate=immediate,
                 )
                 await connection.execute(
-                    "UPDATE joboutbox SET payload=?, next_run_at=?, updated_at=?, attempts=0, last_error=NULL WHERE id=? AND status='pending'",
+                    "UPDATE joboutbox SET payload=?, next_run_at=?, updated_at=?, attempts=0, last_error=NULL, terminal_reason=NULL WHERE id=? AND status='pending'",
                     (
                         json.dumps(merged, ensure_ascii=False) if merged is not None else None,
                         _sqlite_datetime(target), _sqlite_datetime(now), int(pending["id"]),
@@ -15567,7 +15579,7 @@ async def _enqueue_static_site_build_atomic(
                 )
             )
             await connection.execute(
-                "UPDATE joboutbox SET payload=?, next_run_at=?, updated_at=?, attempts=0, last_error=NULL WHERE id=? AND status='pending'",
+                "UPDATE joboutbox SET payload=?, next_run_at=?, updated_at=?, attempts=0, last_error=NULL, terminal_reason=NULL WHERE id=? AND status='pending'",
                 (
                     json.dumps(merged, ensure_ascii=False) if merged is not None else None,
                     _sqlite_datetime(target), _sqlite_datetime(now), int(pending["id"]),
@@ -15610,7 +15622,7 @@ async def _enqueue_static_site_build_atomic(
             await connection.execute(
                 """
                 UPDATE joboutbox SET event_id=?, payload=?, status='pending', attempts=0,
-                    last_error=NULL, updated_at=?, next_run_at=? WHERE id=?
+                    last_error=NULL, terminal_reason=NULL, updated_at=?, next_run_at=? WHERE id=?
                 """,
                 (
                     event_id, requeued_payload, _sqlite_datetime(now),
@@ -15818,7 +15830,7 @@ async def enqueue_job(
                 # re-armed from the current Smart Update cycle and must not keep
                 # stale tomorrow slots.
                 job_next_run = _ensure_utc(job.next_run_at)
-                if task == JobTask.event_vector_sync and os.getenv("STATIC_SITE_BUILD_PROFILE") == "related-only":
+                if task == JobTask.event_vector_sync and os.getenv("STATIC_SITE_BUILD_PROFILE") in {"related-only", "production-candidate"}:
                     job.next_run_at = min(job_next_run, run_time)
                 elif next_run_at and task == JobTask.tg_event_publish:
                     job.next_run_at = next_run_at
@@ -15839,7 +15851,9 @@ async def enqueue_job(
                 # else: keep existing future next_run_at
                 job.updated_at = now
                 job.attempts = 0
-                job.last_error = None
+                if not (task == JobTask.event_vector_sync and
+                        job.last_error == "event_vector_sync_release_guard:static_build_active"):
+                    job.last_error = None
                 if captcha_schedule:
                     job.next_run_at, job.last_error, job.updated_at = captcha_schedule
                 session.add(job)
@@ -16319,6 +16333,13 @@ async def job_vk_calendar_comment(event_id: int, db: Database, bot: Bot, payload
         owner, old_post = map(int, old_ids)
         planned = int(payload["publish_date"])
         slot_end = planned + (60 if planned % 60 == 0 else 1)
+        async with db.get_session() as session:
+            sent = (await session.execute(select(JobOutbox.payload).where(
+                JobOutbox.coalesce_key == f"vk_calendar_comment:{owner}:{old_post}",
+            ).order_by(JobOutbox.id.desc()).limit(1))).scalar_one_or_none() or {}
+        sent_title = (sent.get("post_title") or "").strip() if (
+            sent.get("post_url") == postponed_url and sent.get("publish_date") == planned
+        ) else ""
 
         def same_slot(timestamp):
             return type(timestamp) is int and planned <= timestamp < slot_end
@@ -16348,7 +16369,7 @@ async def job_vk_calendar_comment(event_id: int, db: Database, bot: Bot, payload
                 matches = [row for row in items if row.get("postponed_id") is None
                            and int(row.get("id") or 0) > old_post and same_slot(row.get("date"))
                            and next((line.strip() for line in str(row.get("text") or "").splitlines()
-                                     if line.strip()), "") == publish_event.title.strip()]
+                                     if line.strip()), "") == (sent_title or publish_event.title.strip())]
             item = matches[0] if len(matches) == 1 else {}
             post = int(item.get("id") or 0)
             live_url = f"https://vk.com/wall{owner}_{post}"
@@ -19787,6 +19808,10 @@ async def _run_due_jobs_once(
     force_notify: bool = False,
     max_jobs: int | None = None,
 ) -> int:
+    allowed_tasks = set(JobTask) if allowed_tasks is None else set(allowed_tasks)
+    allowed_tasks.discard(JobTask.event_age_bge_assessment)
+    if not allowed_tasks:
+        return 0
     async with _get_run_due_jobs_lock():
         return await _run_due_jobs_once_locked(
             db,
@@ -19799,6 +19824,14 @@ async def _run_due_jobs_once(
             force_notify=force_notify,
             max_jobs=max_jobs,
         )
+
+
+async def run_event_age_bge_outbox(db: Database, bot: Bot, *, run_id: str | None = None) -> int:
+    """Await the existing age job without holding the comment dispatch lock."""
+    return await _run_due_jobs_once_locked(
+        db, bot, notify=_notify_event_progress,
+        allowed_tasks={JobTask.event_age_bge_assessment}, max_jobs=1,
+    )
 
 
 async def _run_due_jobs_once_locked(
@@ -20093,12 +20126,12 @@ async def _run_due_jobs_once_locked(
                 j.payload if isinstance(j.payload, dict) else {}).get("relations"):
             return (-1, 0, int(_ensure_utc(j.next_run_at).timestamp()), j.id)
         task_priority = priority.get(j.task, 99)
-        related_only = os.getenv("STATIC_SITE_BUILD_PROFILE") == "related-only"
+        related_build = os.getenv("STATIC_SITE_BUILD_PROFILE") in {"related-only", "production-candidate"}
         if j.task == JobTask.vk_sync and j.id in initial_vk_jobs and j.last_error != "vk_initial_waiting_related":
             return (-2, -1, int(_ensure_utc(j.next_run_at).timestamp()), j.id)
-        if related_only and j.task == JobTask.static_site_build:
+        if related_build and j.task == JobTask.static_site_build:
             return (-2, 1, int(_ensure_utc(j.next_run_at).timestamp()), j.id)
-        if related_only and j.task in {JobTask.vk_sync, JobTask.event_vector_sync}:
+        if related_build and j.task in {JobTask.vk_sync, JobTask.event_vector_sync}:
             return (-2, 2, int(_ensure_utc(j.next_run_at).timestamp()), j.id)
         if j.task == JobTask.event_media_review and j.event_id is not None:
             event_id = int(j.event_id)
@@ -20109,7 +20142,7 @@ async def _run_due_jobs_once_locked(
             # date; old events cannot exhaust the daily model budget first.
             date_rank = int(event_date.replace("-", "")) if len(event_date) == 10 and event_date.replace("-", "").isdigit() else 99999999
             if eligible and event_id in blocked_media_event_ids:
-                if related_only:
+                if related_build:
                     return (-2, 2, int(_ensure_utc(j.next_run_at).timestamp()), j.id)
                 return (-3, 0, date_rank, j.id)
             if eligible:
@@ -20515,6 +20548,29 @@ async def _run_due_jobs_once_locked(
                             deferred.rowcount == 1,
                             retry_at.isoformat(),
                         )
+                        continue
+                    await session.commit()
+                    obj.status = JobStatus.running
+                    obj.updated_at = claimed_at
+                elif obj.task == JobTask.event_age_bge_assessment:
+                    claim_job_id = int(obj.id)
+                    claim_result = await session.execute(
+                        update(JobOutbox)
+                        .where(
+                            JobOutbox.id == claim_job_id,
+                            JobOutbox.status.in_([JobStatus.pending, JobStatus.error]),
+                            JobOutbox.terminal_reason.is_(None),
+                            JobOutbox.next_run_at <= claimed_at,
+                            ~select(JobOutbox.id).where(
+                                JobOutbox.task == JobTask.event_age_bge_assessment,
+                                JobOutbox.status == JobStatus.running,
+                            ).exists(),
+                        )
+                        .values(status=JobStatus.running, updated_at=claimed_at)
+                        .execution_options(synchronize_session=False)
+                    )
+                    if claim_result.rowcount != 1:
+                        await session.rollback()
                         continue
                     await session.commit()
                     obj.status = JobStatus.running
@@ -21062,22 +21118,23 @@ async def _watch_nav_jobs(db: Database, bot: Bot) -> None:
              logging.debug("NAV_WATCHDOG key=%s blocked_by=%s", job.coalesce_key, ", ".join(blockers))
 
 
+async def _notify_event_progress(
+    task: JobTask,
+    eid: int,
+    status: JobStatus,
+    changed: bool,
+    link: str | None,
+    err: str | None,
+) -> None:
+    ctx = _EVENT_PROGRESS.get(eid)
+    if ctx:
+        await ctx.updater(task, eid, status, changed, link, err)
+
+
 async def job_outbox_worker(db: Database, bot: Bot, interval: float = 2.0):
     last_log = 0.0
     while True:
         try:
-            async def notifier(
-                task: JobTask,
-                eid: int,
-                status: JobStatus,
-                changed: bool,
-                link: str | None,
-                err: str | None,
-            ) -> None:
-                ctx = _EVENT_PROGRESS.get(eid)
-                if ctx:
-                    await ctx.updater(task, eid, status, changed, link, err)
-
             ics_map = {
                 eid: ctx.ics_progress
                 for eid, ctx in _EVENT_PROGRESS.items()
@@ -21091,7 +21148,7 @@ async def job_outbox_worker(db: Database, bot: Bot, interval: float = 2.0):
             await _run_due_jobs_once(
                 db,
                 bot,
-                notifier,
+                _notify_event_progress,
                 None,
                 ics_map if ics_map else None,
                 fest_map if fest_map else None,
@@ -23458,6 +23515,7 @@ async def publish_event_progress(
                 await session.execute(
                     select(func.min(JobOutbox.next_run_at)).where(
                         JobOutbox.event_id == event.id,
+                        JobOutbox.task != JobTask.event_age_bge_assessment,
                         JobOutbox.status.in_([JobStatus.pending, JobStatus.error]),
                     )
                 )
@@ -23972,16 +24030,6 @@ async def job_sync_vk_source_post(event_id: int, db: Database, bot: Bot | None) 
     if _event_has_managed_vk_post(ev):
         logging.info("vk.automatic_existing_post_skipped event_id=%s url=%s", event_id, ev.source_vk_post_url)
         return False
-    if os.getenv("STATIC_SITE_BUILD_PROFILE") == "related-only" and ev.photo_urls and not ev.vk_source_hash:
-        from vk_event_relations import graph_path
-        path = graph_path(db)
-        graph = json.loads(path.read_text())["related"] if path.is_file() else {}
-        if str(ev.id) not in graph or (_env_flag("STATIC_SITE_GEMMA_RELATED_VERIFY")
-                                      and not graph[str(ev.id)].get("strict_verified")):
-            logging.info("vk.initial_waiting_related event_id=%s", event_id)
-            raise StaticSiteSingleFlightDeferred("vk_initial_waiting_related")
-    if vk_group_blocked.get("wall.post", 0.0) > _time.time() and not _vk_user_token():
-        raise VKPermissionError(None, "permission error")
     if _event_has_ended_before_today(ev):
         logging.info(
             "job_sync_vk_source_post: skip past event_id=%s date=%s end_date=%s",
@@ -23998,6 +24046,16 @@ async def job_sync_vk_source_post(event_id: int, db: Database, bot: Bot | None) 
             getattr(ev, "time", None),
         )
         return False
+    if os.getenv("STATIC_SITE_BUILD_PROFILE") in {"related-only", "production-candidate"} and ev.photo_urls and not ev.vk_source_hash:
+        from vk_event_relations import graph_path
+        path = graph_path(db)
+        graph = json.loads(path.read_text())["related"] if path.is_file() else {}
+        if str(ev.id) not in graph or (_env_flag("STATIC_SITE_GEMMA_RELATED_VERIFY")
+                                      and not graph[str(ev.id)].get("strict_verified")):
+            logging.info("vk.initial_waiting_related event_id=%s", event_id)
+            raise StaticSiteSingleFlightDeferred("vk_initial_waiting_related")
+    if vk_group_blocked.get("wall.post", 0.0) > _time.time() and not _vk_user_token():
+        raise VKPermissionError(None, "permission error")
     if await _should_skip_ticket_giveaway_publication(db, ev):
         logging.info(
             "job_sync_vk_source_post: skip ticket giveaway event_id=%s because a non-giveaway alternative exists",
@@ -24025,7 +24083,16 @@ async def job_sync_vk_source_post(event_id: int, db: Database, bot: Bot | None) 
     # VK wall text includes event metadata built from `ev` (title/date/place)
     # plus the body text, so title-only repairs must not be invisible here.
     from vk_event_relations import presentation, ensure_comment
-    relations = await presentation(db, ev)
+    publish_date = None
+    target_group = VK_EVENTS_GROUP_ID or VK_AFISHA_GROUP_ID
+    if target_group and ev.photo_urls:
+        owner = -int(str(target_group).lstrip("-"))
+        publish_date = await _reserve_vk_postponed_publish_date(
+            owner, choose_vk_actor(owner, "wall.post"), db, bot,
+            source_url=await _event_primary_publish_source_url(db, ev), event_id=ev.id,
+        ) or 0
+    relations = await presentation(db, ev, now=(datetime.fromtimestamp(publish_date, timezone.utc)
+                                              if publish_date else None))
     source_hash_input = "\n".join(
         [
             VK_SOURCE_POST_FORMAT_VERSION,
@@ -24052,6 +24119,7 @@ async def job_sync_vk_source_post(event_id: int, db: Database, bot: Bot | None) 
         bot,
         ics_url=ev.ics_url,
         relations=relations,
+        publish_date=publish_date,
         append_text=not replace_existing_text,
     )
     if not vk_url:
@@ -25235,6 +25303,33 @@ async def _refresh_static_site_vector_barrier_payload(
     return payload, changed_ids
 
 
+async def _enqueue_remaining_related_audit(db: Database, output_dir: Path, *, run_id: str, profile: str) -> None:
+    related_payload = json.loads((output_dir / "event_related.json").read_text(encoding="utf-8"))
+    audit = related_payload.get("gemma_verification") or {}
+    if profile == "related-only":
+        if related_payload.get("cache", {}).get("state") != "incremental":
+            return
+        targets = set(audit.get("changed_event_ids") or [])
+    else:
+        from scripts.run_static_site_builder_kaggle import related_publication_anchor_ids
+        # The frozen catalog may not yet contain newer imports; only continue
+        # first publications present in this checked full graph.
+        targets = set(await asyncio.to_thread(related_publication_anchor_ids, db.path))
+        targets.intersection_update(map(int, related_payload.get("related") or {}))
+    verified = set(audit.get("verified_event_ids") or [])
+    remaining = targets - verified
+    newly_verified = int(audit.get("attempted_anchors") or 0) - len({
+        item["anchor_event_id"] for item in (audit.get("errors") or [])
+    })
+    if newly_verified > 0 and remaining:
+        await enqueue_static_site_build_request(
+            db, reason="related_selected_remaining", event_ids=sorted(remaining),
+            trigger="smart_update",
+        )
+        logging.info("related_remaining run_id=%s newly_verified=%s remaining=%s",
+                     run_id, newly_verified, len(remaining))
+
+
 async def _finish_static_site_candidate(
     *,
     db: Database,
@@ -25274,22 +25369,7 @@ async def _finish_static_site_candidate(
             effective_date=clock.effective_date, success=False,
             receipt={"status": "related_ready", "published": False},
         )
-        related_payload = json.loads((output_dir / "event_related.json").read_text(encoding="utf-8"))
-        audit = related_payload.get("gemma_verification") or {}
-        targets = set(audit.get("changed_event_ids") or [])
-        verified = set(audit.get("verified_event_ids") or [])
-        remaining = targets - verified
-        newly_verified = int(audit.get("attempted_anchors") or 0) - len({
-            item["anchor_event_id"] for item in (audit.get("errors") or [])
-        })
-        if (related_payload.get("cache", {}).get("state") == "incremental"
-                and newly_verified > 0 and remaining):
-            await enqueue_static_site_build_request(
-                db, reason="related_selected_remaining", event_ids=sorted(remaining),
-                trigger="smart_update",
-            )
-            logging.info("related_remaining run_id=%s newly_verified=%s remaining=%s",
-                         run_id, newly_verified, len(remaining))
+        await _enqueue_remaining_related_audit(db, output_dir, run_id=run_id, profile="related-only")
         logging.info("related_ready run_id=%s build_id=%s published=false", run_id, build_id)
         return True
     result, candidate_archive = await asyncio.to_thread(
@@ -25497,6 +25577,8 @@ async def _finish_static_site_candidate(
         success=True,
         receipt=success_receipt,
     )
+    if related_result.get("profile") == "production-candidate" and _env_flag("STATIC_SITE_GEMMA_RELATED_VERIFY"):
+        await _enqueue_remaining_related_audit(db, output_dir, run_id=run_id, profile="production-candidate")
     try:
         # Redact the no-longer-recoverable bearer handoff only after the
         # immutable success/current-candidate receipt commits atomically.
@@ -25871,22 +25953,32 @@ async def _recover_previous_static_site_attempt(
             f"static_site_remote_recovery_probe_failed:{claim.run_id}:code={proc.returncode}"
         )
     output_dir = static_site_output_root() / f"output-{required['build_id']}"
-    result = await _finish_static_site_candidate(
-        db=db,
-        job_id=job_id,
-        output_dir=output_dir,
-        build_id=required["build_id"],
-        run_id=claim.run_id,
-        repo_sha=required["repo_sha"],
-        snapshot_metadata=snapshot_metadata,
-        candidate_token=required["candidate_token"],
-        input_fingerprint=claim.input_fingerprint,
-        clock=clock,
-        claim_token=claim.claim_token,
-        recovered_remote=True,
-        source_identity=current_source_identity,
-    )
-    return True, result
+    try:
+        return True, await _finish_static_site_candidate(
+            db=db,
+            job_id=job_id,
+            output_dir=output_dir,
+            build_id=required["build_id"],
+            run_id=claim.run_id,
+            repo_sha=required["repo_sha"],
+            snapshot_metadata=snapshot_metadata,
+            candidate_token=required["candidate_token"],
+            input_fingerprint=claim.input_fingerprint,
+            clock=clock,
+            claim_token=claim.claim_token,
+            recovered_remote=True,
+            source_identity=current_source_identity,
+        )
+    except StaticSitePermanentError:
+        if claim.remote_status in {"failed", "error", "cancelled"} and claim.remote_terminal_at:
+            await asyncio.to_thread(
+                finish_static_site_build_claim, db.path, claim_token=claim.claim_token,
+                run_id=claim.run_id, input_fingerprint=claim.input_fingerprint,
+                effective_date=clock.effective_date, success=False,
+                receipt={"status": "terminal_failed_recovery_rejected", "published": False},
+            )
+            logging.warning("static_site_build: released failed recovery job_id=%s", job_id)
+        raise
 
 
 async def _reconcile_current_static_site_candidate_status(db: Database) -> dict[str, Any] | None:
@@ -26079,6 +26171,15 @@ async def job_static_site_build_kaggle(event_id: int, db: Database, bot: Bot) ->
         if isinstance(handoff, Mapping) and handoff.get("build_id"):
             await _delete_terminal_static_site_output(str(handoff["build_id"]))
         return recovered_result if recovered_result is not None else True
+    if (os.getenv("STATIC_SITE_BUILD_PROFILE") == "production-candidate"
+            and os.getenv("STATIC_SITE_RELATED_MODE") == "pgvector" and _env_flag("ENABLE_EVENT_VECTOR_SYNC")):
+        async with db.get_session() as session:
+            if await session.scalar(select(JobOutbox.id).where(
+                JobOutbox.task == JobTask.event_vector_sync,
+                JobOutbox.status == JobStatus.pending, JobOutbox.terminal_reason.is_(None),
+                JobOutbox.last_error == "event_vector_sync_release_guard:static_build_active",
+            ).limit(1)) is not None:
+                raise StaticSiteSingleFlightDeferred("static_site_waiting_vector")
     try:
         await asyncio.to_thread(
             _static_site_storage_preflight,
@@ -26092,7 +26193,7 @@ async def job_static_site_build_kaggle(event_id: int, db: Database, bot: Bot) ->
         raise StaticSiteSingleFlightDeferred(f"static_site_capacity_deferred:{exc}") from exc
     snapshot_source = db.path
     if (
-        os.getenv("STATIC_SITE_BUILD_PROFILE") == "related-only"
+        os.getenv("STATIC_SITE_BUILD_PROFILE") in {"related-only", "production-candidate"}
         and os.getenv("STATIC_SITE_RELATED_MODE") == "pgvector"
     ):
         snapshot_source, request_payload = await asyncio.to_thread(
@@ -26466,7 +26567,7 @@ async def job_static_site_build_kaggle(event_id: int, db: Database, bot: Bot) ->
             ),
             semantic_cache_mode=semantic_cache_mode,
         )
-        if profile == "related-only":
+        if profile == "related-only" or not force_rebuild:
             cmd.append("--no-wait")
         logging.info(
             "static_site_build: launching Kaggle builder owner_event_id=%s build_id=%s limit=%s related_mode=%s semantic_cache_mode=%s sync_pgvector=%s gemma_verify=%s",
@@ -26502,7 +26603,7 @@ async def job_static_site_build_kaggle(event_id: int, db: Database, bot: Bot) ->
             raise StaticSiteRetryableError(
                 f"static-site Kaggle builder failed code={code}: " + "\n".join(tail[-20:])
             )
-        if profile == "related-only":
+        if profile == "related-only" or not force_rebuild:
             raise StaticSiteSingleFlightDeferred(f"static_site_remote_submitted:{run_id}")
         output_dir = static_site_output_root() / f"output-{build_id}"
         completed = await _finish_static_site_candidate(
@@ -26624,6 +26725,12 @@ async def job_event_media_review(
             fresh = await session.get(Event, int(event_id))
         if fresh is not None:
             await schedule_event_update_tasks(db, fresh)
+    async with db.get_session() as session:
+        selected = (await session.execute(select(EventPoster.review_status).where(
+            EventPoster.event_id == int(event_id),
+            EventPoster.review_status.in_(("approved", "pending_review")),
+        ).order_by(EventPoster.display_order, EventPoster.id).limit(8))).scalars()
+        cdn_failed = max(cdn_failed, sum(status == "pending_review" for status in selected))
     if cdn_failed:
         raise RuntimeError(
             f"event_media_cdn_materialization_pending:event_id={event_id}:failed={cdn_failed}"

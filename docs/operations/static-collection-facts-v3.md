@@ -10,6 +10,16 @@ Canonical design:
 - [`static-collections-smart-update-facts-v3-real-data-acceptance.md`](../features/static-site-pages/static-collections-smart-update-facts-v3-real-data-acceptance.md)
 - [clean-main integration report](../../.codex/integration/static-collections-audience-main-INTEGRATION_REPORT.md)
 
+## Source refresh during Smart Update
+
+When an existing source changes, Smart Update removes active automatic audience
+facts whose evidence quote no longer occurs in that same source. A same-source
+joint fact is also removed if either parent loses confirmation. Manual locks,
+other-source facts and still-grounded facts remain unchanged. Historical
+source-hash evaluation receipts remain available: an A → B → A source change
+can restore the prior valid receipt through the ordinary warm-cache path.
+This invalidation does not invent a replacement positive classification.
+
 ## Safety boundary
 
 Use the existing `scripts/backfill_static_collection_facts.py`. Do not create a

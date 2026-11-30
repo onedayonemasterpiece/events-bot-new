@@ -21,6 +21,21 @@ Current event-page release sequencing, top-five platform backlog and the planned
 The mode names described there are a required implementation contract, not
 already-existing production env flags.
 
+## Preview fixtures and current catalogs
+
+The preview contract also runs over full current-catalog exports. Listing
+stylesheet/geometry, accepted mobile event markup and per-event transport
+ICS/link checks run before the no-control exit for every catalog. Only the
+frozen fixture requires at least one transport event. Its frozen visual/lab
+checks and 5878/6408/6407 journey belong after the existing no-control catalog
+path; missing expired historical events do not make a current catalog invalid.
+The production and secret-candidate browser gates choose and exercise a
+multi-image recommendation journey from generated current pages, including
+spatial keyboard checks on that same browser-validated specimen. They do not
+require expired event 6408 to remain in the current catalog.
+The synthetic occurrence lab uses its own example date so its November slots
+remain stable after those dates pass; production event clocks are unchanged.
+
 ## Position
 
 Kaggle is an accepted **batch executor** in this project because the repo already uses Kaggle for monitored parser/video/social jobs. For static pages it may build Astro HTML, related/discovery manifests, golden-facet manifests, share-card artifacts and offline evaluation reports.
@@ -123,6 +138,13 @@ The production rail is a durable state machine, not a local process lock:
    unknown, missing kernel, different inputs or probe errors remain deferred.
    Existing callback terminal evidence does not require these remote probes;
    no old output adoption/download or replacement push occurs in this check.
+
+   If candidate recovery raises `StaticSitePermanentError` for an exact claim
+   whose saved remote status is `failed`, `error` or `cancelled` and whose
+   terminal timestamp is present, the worker finishes that failed claim with
+   the existing token-bound helper before propagating the error. It records
+   `terminal_failed_recovery_rejected` with `published=false`. Live, unknown
+   and successful remote owners retain their existing recovery behavior.
 
 6. Review publication remains create-only under a fresh secret prefix. After full
    result/manifest/object verification, the durable internal current-review
@@ -729,9 +751,12 @@ adoption validate/import the output. Consumers use `related[event_id].similar`
 for the selected related list; `chain` and `adjacent_discovery` are not equivalent
 to that selection. `strict_verified_related` states whether Gemma verification
 ran. VK rendering/editing is a separate consumer and is not activated by this
-profile. Return to `production-candidate` when site restoration is ready; the
-same exporter/cache remains in use. A computation-only completion releases the
-site claim with a `related_ready` receipt rather than recording an HTML success.
+profile. The production `production-candidate` profile keeps the same exported
+related graph and cache as a checked `related` sidecar, alongside the three
+existing archives. Normal and adopted results import that graph for the first
+VK announcement; strict per-anchor readiness applies to both build profiles.
+A computation-only completion releases the site claim with a `related_ready`
+receipt rather than recording an HTML success. Root promotion remains separate.
 
 For API-started Kaggle static-site builds, do **not** depend on Kaggle UI Secrets for Gemma verification. The documented project pattern is encrypted split datasets. `scripts/run_static_site_builder_kaggle.py` now creates two short-lived private datasets when `--gemma-related-verify` is enabled:
 
@@ -854,7 +879,9 @@ Related-only vector and graph jobs keep their earliest coalesced due time.
 A later Smart Update merges its facts without moving a ready snapshot back
 into a trailing quiet window. Both share priority with media needed by an
 initial VK post; they retain existing snapshot and single-flight contracts.
-Website profiles keep their fifteen-minute quiet window unchanged.
+The website profile keeps its fifteen-minute quiet window, capped by the
+existing `STATIC_SITE_MAX_DEBOUNCE_SECONDS` from the first effect. Vector jobs
+and initial VK dependencies retain their ready-work ordering in both profiles.
 
 Related-only does not perform the authorized Search qualification of a secret
 HTML candidate. That site-only check can reject the complete vector snapshot
@@ -868,7 +895,12 @@ Repeated media or a new calculation cannot jump ahead of an older ready
 carousel; an older ready calculation likewise progresses during imports.
 Existing fresh Telegram/confirmed public repair lanes keep their precedence,
 ordinary media/backfill retain their own ordering, and dependency/rate/CAPTCHA
-checks are unchanged. Website-profile ordering is unchanged.
+checks are unchanged. The production-candidate profile uses the same ready-work ordering. Normal full
+builds use the existing asynchronous remote handoff and adoption path. The
+completed vector projection is also the full build input; the next completed
+projection enqueues the ordinary coalesced candidate, including effects that
+arrived after the current snapshot. A pending remote owner retains immutable
+inputs; subsequent effects stay in its pending follow-up.
 
 ### Related data survive an application release
 

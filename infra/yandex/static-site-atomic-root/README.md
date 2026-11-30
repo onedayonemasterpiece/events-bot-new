@@ -1,5 +1,47 @@
 # Atomic root provisioning — review only, 28.11.2026
 
+## Current correction — 30 November 2026
+
+The original missing-Cloud-Logging input is obsolete, not an authentication
+prerequisite. Fresh authenticated CLI and official REST both return Unavailable;
+the provider has retired that API and directs log delivery to Monium. The pinned
+0.250.0 schema supports SWS `outputs=["MONIUM"]`; ALB logging remains enabled
+with its folder-default Monium destination, without a fictitious log-group ID.
+The existing `folder__b1g5tck18cgqtjb7rn3s` project follows folder/cloud IAM;
+fresh bindings contain no public system subject. This is not disabling logs.
+Sources: [migration](https://yandex.cloud/en/docs/monium/logs/logging-migration),
+[SWS logging](https://yandex.cloud/ru/docs/smartwebsecurity/concepts/logging),
+[ALB logging](https://yandex.cloud/ru/docs/application-load-balancer/operations/application-load-balancer-create).
+
+No existing publisher SA was established with the required narrow storage
+scope. The proposal now creates one dedicated root-publisher SA and grants
+only the two new buckets through their existing bucket policies; it adds no
+folder role. A real computed resource ID replaces the formerly missing input.
+Runtime S3 key installation and ALB control-plane service identity remain
+explicit production acceptance work; the current plan does not claim them done.
+
+Held-home route exceptions from the existing source handoff are integrated.
+PR 1157 supplies the current stable smoke; existing append-only shared Astro
+publication is retained. Current combined routing/rollback tests pass 39 cases.
+
+An isolated disposable configuration derived from this exact source passed
+Terraform 1.10.5 / Yandex 0.250.0 init, validate and authenticated read-only plan:
+**15 additions, zero changes, zero destroys** (plan detailed exit 2). It uses
+fresh existing network/subnets/certificate, one temporary SA, test-only ARL100,
+WAF25, ALB max4 and removable test-owned resources. No state or live objects
+were imported. No apply, DNS change or paid resource creation has occurred.
+The public trust anchor was supplied from the existing system bundle in process
+memory; no separate PEM file was written. Full plan text omits its public PEM
+body and is retained in `atomic-pecheck-monium-20261130/plan.log` under the
+incident evidence root. An execution plan still does not establish PE target
+compatibility, request behavior or a completed public release.
+
+The sections below describe the historical decision package. References to a
+missing `restricted_log_group_id` or manually selected publisher ID are replaced
+by this correction and the current source. The shared no-LIST condition, paid
+trial approval, exact pre-DNS/rollback drill and budget review still apply.
+
+
 **Decision package, not an apply instruction. No cloud writes, DNS, production env or deployment changes.** The original direct shared-bucket backend is incompatible with its required LIST=false. The amended IaC is an explicit PE+HTTPS candidate, not an assertion that YC accepts a PE address as an ALB target. No paid resources were created. Current source inspected at main 5b1d1f95d0d1c0e1b982ce639d4a43b304b9e45e; UI1125 merged; builder integration PR1128 is separate. Use only a checked full production candidate built from accepted merged main with running ancestry. Do not merge this proposal as an approved contract or apply it before the decision and acceptance below.
 
 ## Evidence and minimum remediation
@@ -255,3 +297,24 @@ No new queues, flags, timers, background services, secrets, customer KMS, public
 
 Owner-only decisions requested by coordinator after technical review: (1) accept corrected page-only public LIST/system-key contract (including exposure of manifest/object names/versions and inactive staging; no sensitive bytes), (2) accept extra PE resource if supported and scoped append-only shared _astro contract (or explicitly choose different topology if PE unsupported), (3) budget authorization after actual request/traffic estimate plus logging/IAM choices and immutable plan, (4) existing runbook authorization of paid provisioning, apply/flag and DNS cutover after pre-DNS acceptance. No extra per-update approval. Remaining technical facts: PE target eligibility, TLS/route and known shared key/no LIST live acceptance, logging entitlement, exact new publisher principal/role scoping, asset append-only implementation and complete dependency test, checked full candidate and existing release gates. If PE unsupported and native shared LIST=false not supported, retain old DNS, no apply. Incident stays open until actual public release. 
 
+
+
+### Current source budget and remaining production boundary
+
+Against current main plus PR 1157, the package is 235 declarative resource lines
+and one existing CI line: net +236 within the original 250-line budget. The
+held-home smoke itself belongs to PR 1157 (net +17); reviewing both before that
+merge totals +253, an explicit three-line excess over the former combined
+budget, justified by the owner-held home and four protected assets. No new
+service, queue, publication mode, retry, runtime controller or approval gate.
+The missing Cloud Logging condition and manual SA-ID input were removed.
+
+This is the paid **eligibility-test** plan, not a production GO. The control-plane
+identity and availability of the existing YC CLI in the Events image still
+need actual qualification before automatic production promotion. A successful
+Terraform plan is not a claim that these runtime dependencies are delivered.
+The test uses the authorized operator profile without installing its personal
+OAuth credential in Events. Full HTML/Chromium acceptance, exact public routing,
+rollback, protected home, no shared LIST and real CREATE/UPDATE/next-cycle checks
+remain required. Do not wait for builder RUNNING to perform this independent
+infrastructure work.

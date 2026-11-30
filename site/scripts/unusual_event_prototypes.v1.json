@@ -2,7 +2,7 @@
   "schema_version": "unusual-event-prototype-bank-v1",
   "taxonomy_version": "unusual-event-taxonomy-v1",
   "language": "ru",
-  "document_version": "event-related-doc-v1",
+  "document_version": "event-related-doc-v2-content-only",
   "purpose": "semantic_prototype_retrieval",
   "families": [
     {"id": "open_dialogue", "label": "Открытый диалог"},

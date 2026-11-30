@@ -246,6 +246,7 @@ test('R03 production specimen discovery is static, bounded and prefers the repor
     { route: `${basePath}/sobytiya/alpha-100/`, targetPath: `${basePath}/sobytiya/target-6407/` },
   ]);
   assert.deepEqual(assertRequiredPreviewBrowserJourney(candidates), candidates[0]);
+  assert.deepEqual(staticSpecimenCandidates(root, basePath, routes.filter((route) => !route.includes('dog-6408'))), [candidates[1]]);
 });
 
 test('R01 missing recommendation image uses its bounded fallback without a false shell-escape failure', { timeout: 30_000 }, async () => {

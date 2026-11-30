@@ -21,9 +21,10 @@ from static_site_atomic_root import (
     RoutingState,
     SwitchResult,
     YandexAlbCliAdapter,
+    S3RootObjectStore,
     publish_atomic_root_archive,
 )
-from static_site_release import StaticSiteRetryableError
+from static_site_release import StaticSitePermanentError, StaticSiteRetryableError
 
 
 def _sha(value: bytes) -> str:
@@ -39,6 +40,8 @@ def _tree(files: list[dict[str, object]]) -> str:
 
 
 def _mime(key: str) -> str:
+    if key.endswith(".css"):
+        return "text/css; charset=utf-8"
     if key.endswith(".html"):
         return "text/html; charset=utf-8"
     if key.endswith(".js"):
@@ -55,7 +58,7 @@ def _mime(key: str) -> str:
 
 
 def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test",
-                  astro_asset: str | None = None) -> tuple[Path, dict]:
+                  astro_asset: str | None = None, with_asset: bool = False) -> tuple[Path, dict]:
     root = tmp_path / f"{build_id}-root"
     root.mkdir()
     files: dict[str, bytes] = {
@@ -92,6 +95,8 @@ def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test",
     files["fokus-gruppa/manifest.webmanifest"] = json.dumps(focus_pwa).encode()
     files["assets/pwa/icon-192.png"] = b"png-192"
     files["assets/pwa/icon-512.png"] = b"png-512"
+    if with_asset:
+        files["_astro/site.abcdef12.css"] = b"body{color:red}"
     inventory: list[dict[str, object]] = []
     for key, body in files.items():
         path = root / key
@@ -103,7 +108,7 @@ def _root_archive(tmp_path: Path, *, build_id: str = "production-atomic-test",
                 "sha256": _sha(body),
                 "size": len(body),
                 "content_type": _mime(key),
-                "cache_control": "public, max-age=60, must-revalidate",
+                "cache_control": ("public, max-age=31536000, immutable" if key.startswith("_astro/") else "public, max-age=60, must-revalidate"),
             }
         )
     manifest = {
@@ -193,7 +198,9 @@ class MemoryStore:
         body, content_type, metadata = self.objects[bucket][key]
         return len(body), content_type, metadata
 
-    def write(self, bucket: str, item):
+    def write(self, bucket: str, item, *, create_only=False):
+        if create_only and item["key"] in self.objects[bucket]:
+            raise FileExistsError(item["key"])
         self.writes.append((bucket, item["key"]))
         if self.fail_write:
             raise StaticSiteRetryableError("injected_write_failure")
@@ -274,6 +281,7 @@ def _publish(tmp_path: Path, store: MemoryStore, control: MemoryControl, smoke: 
         config=_config(tmp_path, mode=mode),
         control=control,
         store=store,
+        shared_store=store,
         smoke=smoke,
     )
 
@@ -471,7 +479,12 @@ def _model_route(url: str, method: str = "GET"):
 
 
 @pytest.mark.parametrize("path,group,key", [
-    ("/", "root", "/index.html"),
+    ("/", "shared", "/kenigevents.ru/index.html"),
+    ("/index.html", "shared", "/kenigevents.ru/index.html"),
+    ("/assets/prelaunch/prelaunch-scene-desktop.webp", "shared", "/kenigevents.ru/assets/prelaunch/prelaunch-scene-desktop.webp"),
+    ("/assets/prelaunch/prelaunch-scene-mobile.webp", "shared", "/kenigevents.ru/assets/prelaunch/prelaunch-scene-mobile.webp"),
+    ("/assets/pwa/announcements-brand-v2-192.png", "shared", "/kenigevents.ru/assets/pwa/announcements-brand-v2-192.png"),
+    ("/assets/pwa/announcements-brand-v2-512.png", "shared", "/kenigevents.ru/assets/pwa/announcements-brand-v2-512.png"),
     ("/segodnya/", "root", "/segodnya/index.html"),
     ("/segodnya", "root", "/segodnya/index.html"),
     ("/poisk", "root", "/poisk/index.html"),
@@ -519,8 +532,9 @@ def test_candidate_only_new_public_buckets_and_private_ip_shared_target():
     )
 
 
-def test_two_complete_slots_do_not_prove_cross_release_asset_delivery(tmp_path):
+def test_shared_assets_survive_two_releases_and_rollback(tmp_path):
     store, control = MemoryStore(), MemoryControl()
+    store.objects["media-and-ics"] = {}
     key_a, key_b = "_astro/chunk.hashA.js", "_astro/chunk.hashB.js"
 
     def publish(build_id, key, fail=False):
@@ -529,25 +543,119 @@ def test_two_complete_slots_do_not_prove_cross_release_asset_delivery(tmp_path):
         archive, result = _root_archive(directory, build_id=build_id, astro_asset=key)
         return publish_atomic_root_archive(
             archive, build_result=result, config=_config(tmp_path),
-            control=control, store=store, smoke=Smoke(fail=fail)
+            control=control, store=store, shared_store=store, smoke=Smoke(fail=fail)
         )
 
-    a = publish("production-a", key_a)
-    b = publish("production-b", key_b, fail=True)
-    assert a["status"] == "promoted" and b["status"] == "rolled_back"
+    assert publish("production-a", key_a)["status"] == "promoted"
+    assert publish("production-b", key_b, fail=True)["status"] == "rolled_back"
     assert {"root-blue": 100, "root-green": 100} in control.weight_history
     assert control.weights == {"root-blue": 0, "root-green": 100}
-    green, blue = store.objects["root-green"], store.objects["root-blue"]
-    assert key_a.encode() in green["index.html"][0] and key_b.encode() in blue["index.html"][0]
-    # The existing publisher completed both manifest-bound trees, but cross-slot
-    # asset reads can miss during overlap and for a B tab after rollback.
-    assert key_a in green and key_a not in blue
-    assert key_b in blue and key_b not in green
-    # Model the proposed independent append-only namespace, NOT live publication:
-    # both immutable keys remain reachable regardless of the root weight.
-    independent = {"/kenigevents.ru/" + key_a: green[key_a],
-                   "/kenigevents.ru/" + key_b: blue[key_b]}
-    for key, original in ((key_a, green[key_a]), (key_b, blue[key_b])):
+    for key, bucket in ((key_a, "root-green"), (key_b, "root-blue")):
         group, upstream, _, _ = _model_route("https://kenigevents.ru/" + key)
-        assert group == "shared" and independent[upstream] == original
+        assert group == "shared" and upstream == "/kenigevents.ru/" + key
+        assert store.objects["media-and-ics"][key] == store.objects[bucket][key]
+    assert not any(bucket == "media-and-ics" for bucket, _ in store.deletes)
 
+
+@pytest.mark.parametrize("existing", [None, b"body{color:red}", b"wrong-content"])
+def test_shared_assets_exist_before_any_switch_and_never_overwrite(tmp_path, existing):
+    store, control = MemoryStore(), MemoryControl()
+    key, expected = "_astro/site.abcdef12.css", b"body{color:red}"
+    store.objects["media-and-ics"] = {"p/keep.webp": (b"media", "image/webp", {})}
+    if existing is not None:
+        store.objects["media-and-ics"][key] = (existing, _mime(key), {"sha256": _sha(existing)})
+    archive, result = _root_archive(tmp_path, with_asset=True)
+    converge = control.converge
+
+    def switch(**kwargs):
+        assert store.objects["media-and-ics"][key][0] == expected
+        return converge(**kwargs)
+
+    control.converge = switch
+    def publish():
+        return publish_atomic_root_archive(archive, build_result=result, config=_config(tmp_path),
+            control=control, store=store, shared_store=store, smoke=Smoke())
+
+    if existing == b"wrong-content":
+        with pytest.raises(StaticSitePermanentError, match="shared_asset_mismatch"):
+            publish()
+        assert store.objects["media-and-ics"][key][0] == existing
+        assert control.calls == []
+    else:
+        assert publish()["status"] == "promoted"
+        assert publish()["status"] == "noop"
+        assert store.objects["media-and-ics"][key][0] == expected
+    assert store.objects["media-and-ics"]["p/keep.webp"][0] == b"media"
+    assert not any(bucket == "media-and-ics" for bucket, _ in store.deletes)
+
+
+@pytest.mark.parametrize("status", [412, 403])
+def test_shared_create_uses_s3_condition_and_preserves_non_conflict_errors(tmp_path, status):
+    class StorageError(Exception):
+        response = {"ResponseMetadata": {"HTTPStatusCode": status}}
+
+    class Client:
+        def put_object(self, **request):
+            assert request["IfNoneMatch"] == "*"
+            assert request["Body"].read() == b"css"
+            raise StorageError()
+
+    path = tmp_path / "style.css"
+    path.write_bytes(b"css")
+    item = dict(key="_astro/site.abcdef12.css", local_path=path, content_type="text/css",
+                cache_control="public, max-age=31536000, immutable", sha256=_sha(b"css"))
+    with pytest.raises(FileExistsError if status == 412 else StorageError):
+        S3RootObjectStore(_config(tmp_path), client=Client()).write("media-and-ics", item, create_only=True)
+
+
+@pytest.mark.parametrize("broken", [None, "/", "/segodnya/"])
+def test_stable_smoke_preserves_shared_home_during_switch_and_rollback(tmp_path: Path, broken) -> None:
+    from urllib.parse import urlsplit
+    from static_site_atomic_root import HttpStableSmoke
+
+    store, control = MemoryStore(), MemoryControl()
+    home_keys = (
+        "index.html",
+        "assets/prelaunch/prelaunch-scene-desktop.webp",
+        "assets/prelaunch/prelaunch-scene-mobile.webp",
+        "assets/pwa/announcements-brand-v2-192.png",
+        "assets/pwa/announcements-brand-v2-512.png",
+    )
+    shared = {key: (f"original-placeholder:{key}".encode(), _mime(key)) for key in home_keys}
+
+    class Response:
+        status = 200
+
+        def __init__(self, body, mime):
+            self.body, self.headers = body, {"Content-Type": mime}
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def opener(request, **_kwargs):
+        url = urlsplit(request.full_url)
+        if url.hostname == "storage.yandexcloud.net":
+            body, mime = shared[url.path.removeprefix("/kenigevents.ru/")]
+        else:
+            key = "index.html" if url.path == "/" else url.path.lstrip("/")
+            if key.endswith("/"):
+                key += "index.html"
+            if key in shared:
+                body, mime = shared[key]
+            else:
+                body, mime, _ = store.read("root-green", key)
+            if broken == url.path:
+                body = b"wrong-route-content"
+        return Response(body, mime)
+
+    smoke = HttpStableSmoke("https://kenigevents.ru", opener=opener)
+    receipt = _publish(tmp_path, store, control, smoke)
+    assert receipt["status"] == ("rolled_back" if broken else "promoted")
+    assert control.weights == ({"root-blue": 100, "root-green": 0} if broken else {"root-blue": 0, "root-green": 100})
+    assert not any(bucket == "media-and-ics" for bucket, _ in store.writes)
