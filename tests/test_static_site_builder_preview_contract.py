@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
-import json
 from pathlib import Path
 import sqlite3
 
@@ -45,14 +44,15 @@ def test_frozen_catalog_export_preserves_vector_image_projection(tmp_path, monke
     monkeypatch.setattr(exporter, 'probe_image_dimensions', lambda *_args, **_kwargs: (320, 480))
     con = sqlite3.connect(':memory:')
     con.row_factory = sqlite3.Row
-    con.execute('create table eventposter(id integer,event_id integer,supabase_url text,catbox_url text,ocr_text text)')
+    con.execute('create table eventposter(id integer,event_id integer,supabase_url text,catbox_url text,ocr_text text,review_status text,display_order integer,width integer,height integer)')
+    con.executemany('insert into eventposter values(?,42,?,NULL,NULL,\'approved\',?,NULL,NULL)', [
+        (1, 'https://static.kenigevents.ru/p/a.webp', 0),
+        (2, 'https://static.kenigevents.ru/p/b.webp', 1),
+    ])
 
     def revision(skip_probes):
         monkeypatch.setattr(exporter, 'SKIP_IMAGE_PROBES', skip_probes)
-        assets = exporter.collect_images(con, 42, json.dumps([
-            'https://static.kenigevents.ru/p/a.webp',
-            'https://static.kenigevents.ru/p/b.webp',
-        ]), 'Событие')[-1]
+        assets = exporter.collect_images(con, 42, '[]', 'Событие')[-1]
         return exporter.exported_search_catalog_revision([{'id': 42, 'image_assets': assets}])
 
     vector_revision = revision(True)
