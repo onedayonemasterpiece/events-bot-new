@@ -9,6 +9,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- Restore the shared floating-island shell omitted by the earlier site recovery, including city controls, date/calendar navigation and event dock integration. Preserve the current R9 Home/Search and explicit consent behavior; current public content still depends on the ordinary production build and publication.
+
+
 - Fixed: atomic publication smoke preserves the existing prelaunch home and its assets while verifying the new listing pages, instead of rolling back a correct release because the home is intentionally held.
 
 - Fixed: frozen production/related exports use the vector producer's probe-free image projection so network image dimensions cannot change the exact Search catalog revision; prepare the matching immutable Events image pin.
