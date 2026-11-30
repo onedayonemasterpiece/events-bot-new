@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:static-current-contracts-20261130
+    image: runcoveer/events:static-nfc-gallery-20261130
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production

@@ -737,7 +737,8 @@ async def ensure_event_media_reviews(session: Any, event_id: int) -> int:
             pair_input_hash=pair_input_hash,
         )
         created += int(inserted)
-    await enqueue_event_media_review_job(session, int(event_id))
+    if created:
+        await enqueue_event_media_review_job(session, int(event_id))
     await sync_event_gallery_projection(session, int(event_id))
     return created
 
@@ -2314,7 +2315,13 @@ async def _review_event_media_enrichment(event_id: int, db: Any) -> bool:
         role_retry_at = await _next_media_role_retry_at(
             session, int(event_id), context_hash, now=now
         )
-        pair_retry_at = None
+        pair_retry_at = (await session.execute(
+            select(func.min(EventMediaPairReview.next_run_at)).where(
+                EventMediaPairReview.event_id == int(event_id),
+                EventMediaPairReview.status == "deferred",
+                EventMediaPairReview.next_run_at > now,
+            )
+        )).scalar_one_or_none()
         geometry_candidate_id = await _next_geometry_candidate_id(
             session, int(event_id)
         )
@@ -2428,6 +2435,7 @@ async def review_next_event_media_pair(event_id: int, db: Any, bot: Any = None) 
     del bot
     now = datetime.now(timezone.utc)
     async with db.get_session() as session:
+        await _recover_stale_running_reviews(session, int(event_id), now=now)
         await ensure_event_media_reviews(session, int(event_id))
         event = await session.get(Event, int(event_id))
         rows = list((await session.execute(select(EventPoster).where(
@@ -2442,8 +2450,15 @@ async def review_next_event_media_pair(event_id: int, db: Any, bot: Any = None) 
             EventMediaPairReview.event_id == int(event_id),
             EventMediaPairReview.left_poster_id.in_([r.id for r in rows]),
             EventMediaPairReview.right_poster_id.in_([r.id for r in rows]),
-            EventMediaPairReview.status.notin_(("resolved", "cancelled")),
+            # Pending source images mean download never completed. Revisit their
+            # exhausted review at its existing due time; optional vision outcomes
+            # already approve downloaded images and take the enrichment branch.
+            EventMediaPairReview.status.in_(("pending", "deferred", "unresolved")),
+            or_(EventMediaPairReview.next_run_at.is_(None), EventMediaPairReview.next_run_at <= now),
         ))).scalars())
+        if not reviews:
+            await session.commit()
+            return await _review_event_media_enrichment(event_id, db)
         for review in reviews:
             review.status = "running"
             review.attempts = int(review.attempts or 0) + 1

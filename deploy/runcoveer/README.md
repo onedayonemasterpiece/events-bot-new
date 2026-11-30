@@ -1,5 +1,12 @@
 # RunCoveer deployment
 
+## NFC and gallery recovery release, prepared 2026-11-30
+
+Events image: `runcoveer/events:static-nfc-gallery-20261130`; rollback:
+`runcoveer/events:static-current-contracts-20261130`. Includes reviewed media
+consumer outcome and standalone NFC privacy validation. Preserve data, active
+receipts and the root stub; Events-only exact-main release is still required.
+
 ## Current-catalog validation release, prepared 2026-11-30
 
 Events image: `runcoveer/events:static-current-contracts-20261130`; rollback:

@@ -1,6 +1,9 @@
 ## [Unreleased]
 
+- Operations: prepare the immutable Events image for reviewed gallery recovery and NFC production validation fixes.
+
 - Fixed: production validation preserves the standalone NFC VK page’s required noindex/no-referrer policy while keeping public listings indexable.
+- Fixed: gallery review respects due times, keeps publication waiting for pending source images and resumes failed downloads through the existing retry after transport recovery; no seed-only first carousel or discarded originals.
 
 - Operations: prepare the Events image pin for the current-catalog validation release and include its no-control regression in the existing browser-gate test command; public site acceptance remains separate.
 

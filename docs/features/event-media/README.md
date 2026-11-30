@@ -473,6 +473,20 @@ UTC-day. Semantic uncertain/disagreement без временной ошибки 
 Лимит остаётся для семантически неопределённого результата и ошибок,
 для которых существующий transient scheduler не определяет повтор.
 
+Gallery consumer соблюдает `next_run_at` при выборе pair reviews.
+Прерванные running reviews возвращаются существующим stale-running recovery.
+Optional vision после успешного download допускает все пригодные исходные
+изображения; повторная проверка их terminal результата не нужна. Если download
+не завершился и selected originals ещё pending, существующая due попытка может
+повторить их загрузку, включая исторический `unresolved` download outcome.
+Отсутствие готовой пары передаёт работу enrichment для approved изображений;
+будущий deferred pair retry сохраняет срок независимо от geometry follow-up.
+Проверка наличия pair строк ставит job только при создании новой пары.
+Worker не завершает media dependency, пока среди первых восьми выбранных
+изображений остаются pending: применяется existing missing-media daily retry.
+Исходные фотографии сохраняются; после восстановления TLS обычная попытка
+завершает галерею до первой публикации без ручного replay и seed-only обхода.
+
 ### Semantic duplicate posters
 
 The existing gallery LLM request treats resolution, aspect ratio, orientation
