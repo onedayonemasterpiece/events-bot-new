@@ -1,3 +1,12 @@
+## 2026-11-30 — restore publication through the existing bucket/CDN
+
+- Ordinary checked Kaggle full builds can publish public pages with existing
+  site-bucket credentials, without the unused ALB inventory. Retain the home
+  stub and its assets, private reviews and old hashed dependencies; upload
+  dependencies before HTML and use the ordinary job retry on failures.
+- Record the owner's rejection of new infrastructure/ALB expenses in the current
+  release plan and publication runbook. This is source, not live acceptance.
+
 ## [Unreleased]
 
 - Fixed: atomic publication smoke preserves the existing prelaunch home and its assets while verifying the new listing pages, instead of rolling back a correct release because the home is intentionally held.

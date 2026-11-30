@@ -543,3 +543,48 @@ def test_stable_smoke_preserves_shared_home_during_switch_and_rollback(tmp_path:
     assert receipt["status"] == ("rolled_back" if broken else "promoted")
     assert control.weights == ({"root-blue": 100, "root-green": 0} if broken else {"root-blue": 0, "root-green": 100})
     assert not any(bucket == "media-and-ics" for bucket, _ in store.writes)
+
+
+@pytest.mark.parametrize("fail_asset", [False, True])
+def test_runtime_publisher_updates_existing_bucket_preserving_home(tmp_path, monkeypatch, fail_asset):
+    import static_site_atomic_root as publisher
+    import scripts.publish_static_site_preview as preview
+
+    archive, result = _root_archive(tmp_path, with_asset=True)
+    objects = {key: b"existing home" for key in publisher.PRESERVED_HOME_KEYS}
+    objects.update({"_review/private/index.html": b"private", "p/image.webp": b"photo", "old-page.html": b"old"})
+    original = dict(objects)
+    writes = []
+
+    class Client:
+        def put_object(self, **kw):
+            key = kw["Key"]
+            assert kw["Bucket"] == "kenigevents.ru"
+            if fail_asset and key.startswith("_astro/"):
+                raise RuntimeError("storage unavailable")
+            objects[key] = kw["Body"].read()
+            writes.append(key)
+        def get_object(self, **kw):
+            key = kw["Key"]
+            return {"Body": io.BytesIO(objects[key]), "ContentType": _mime(key)}
+
+    monkeypatch.setattr(preview, "create_client", lambda: (Client(), "kenigevents.ru"))
+    monkeypatch.setattr(publisher.HttpStableSmoke, "verify", lambda *a, **k: None)
+    for name in ("STATIC_SITE_ROOT_BLUE_BUCKET", "STATIC_SITE_ROOT_GREEN_BUCKET", "STATIC_SITE_ROOT_ALB_BACKEND_GROUP_ID"):
+        monkeypatch.delenv(name, raising=False)
+    if fail_asset:
+        with pytest.raises(RuntimeError, match="storage unavailable"):
+            publisher.publish_atomic_root_from_env(archive, build_result=result, extraction_root=tmp_path / "extract")
+        assert not writes
+        assert objects == original
+    else:
+        receipt = publisher.publish_atomic_root_from_env(archive, build_result=result, extraction_root=tmp_path / "extract")
+        assert receipt["status"] == "published"
+        assert objects["segodnya/index.html"].startswith(b"complete:")
+        assert objects["poisk/index.html"].startswith(b"complete:")
+        assert writes.index("_astro/site.abcdef12.css") < writes.index("segodnya/index.html")
+        assert writes[-1] == "static-release-manifest.json"
+        assert all(objects[key] == value for key, value in original.items())
+        before = dict(objects)
+        publisher.publish_atomic_root_from_env(archive, build_result=result, extraction_root=tmp_path / "retry")
+        assert objects == before

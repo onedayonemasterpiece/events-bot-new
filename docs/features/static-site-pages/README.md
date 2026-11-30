@@ -5,10 +5,10 @@
 
 Текущий owner-review контракт главной (HeroTalk mosaic, один перемещающийся navigation island, отсутствие QA-hub в пользовательской сборке): [home-owner-review-20260927.md](home-owner-review-20260927.md).
 
-> **Status:** accepted v11 baseline plus v12 fidelity corrections are the primary preproduction event-page family, integrated with the checked Smart Update/Kaggle secret-candidate pipeline; atomic two-bucket/ALB promotion exists default-off, while live infrastructure/DNS promotion remains blocked
+> **Status (owner correction, 30 November 2026):** restore the accepted Astro/Smart Update/Kaggle pipeline through the existing site bucket/CDN/domain. New ALB/PE infrastructure and expenses are rejected. The [current publication runbook](../../operations/static-site-atomic-root.md#current-production-publication--owner-decision-30-november-2026) supersedes the historical ALB prerequisite; public route and CREATE/UPDATE acceptance is still pending.
 > **Scope for MVP:** только публичные страницы **событий** на `kenigevents.ru`  
 > **Core fallback:** страницы событий работают без авторизации; optional Yandex/email identity, smart search and personalization are separate enhancements. Core event DB never moves to Supabase.
-> **Current release plan:** [production profile, atomic promotion and 10-day Telegraph cutover](release-plan.md).
+> **Current release plan:** [production profile, existing-bucket publication and Telegraph cutover](release-plan.md).
 
 The read-only [Current UI Decoder v1 and Resource Graph v0 compatibility
 layer](current-ui-resource-graph.md) reconstructs the pinned candidate's
