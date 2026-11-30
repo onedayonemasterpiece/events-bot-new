@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
@@ -161,10 +162,10 @@ test('private focus routes add nosnippet only in secret-candidate mode', () => {
 
 test('production root-form proof preserves the private focus route family as noindex/noarchive/no-referrer', () => {
   const productionCheck = readFileSync(new URL('./check-production.mjs', import.meta.url), 'utf8');
-  assert.match(productionCheck, /const focusPrivateRoute = file\.key === 'zakrytaya-afisha\/index\.html'/u);
-  assert.match(productionCheck, /focusPrivateRoute/u);
+  assert.match(productionCheck, /const privateRoute = file\.key === 'zakrytaya-afisha\/index\.html'/u);
+  assert.match(productionCheck, /privateRoute/u);
   assert.match(productionCheck, /noindex,nofollow,noarchive/u);
-  assert.match(productionCheck, /!focusPrivateRoute && \/<meta\\s\+name="referrer"\\s\+content="no-referrer"\/iu/u);
+  assert.match(productionCheck, /!privateRoute && \/<meta\\s\+name="referrer"\\s\+content="no-referrer"\/iu/u);
 });
 
 test('private focus routes keep self-canonical URLs in root and candidate builds', () => {
@@ -245,4 +246,20 @@ test('ADD-BUILD-10 ADD-BUILD-11 publisher is create-only, prefix-contained, MIME
   assert.throws(() => assertCandidateObjectKey('index.html', token));
   assert.throws(() => assertCandidateObjectKey(`_review/${token}/ics/7.ics`, token));
   assert.throws(() => assertCandidateObjectKey(`_review/${token}/current.json`, token));
+});
+
+
+test('production privacy policy preserves standalone NFC while keeping listings indexable', () => {
+  const code = readFileSync(new URL('./check-production.mjs', import.meta.url), 'utf8');
+  const block = code.slice(code.indexOf('const siteOrigin = manifest.site_origin;'), code.indexOf("if (!html('index.html').includes('data-production-root-home')"));
+  const check = (key, robots, referrer = '') => vm.runInNewContext(block, {
+    manifest: { site_origin: 'https://kenigevents.ru' }, files: [{ key }], archivedSlugs: new Set(),
+    html: () => `<meta name="robots" content="${robots}">${referrer}<link rel="canonical" href="https://kenigevents.ru/segodnya/">`,
+    fail: (message) => { throw new Error(message); },
+  });
+  assert.doesNotThrow(() => check('vk.html', 'noindex,nofollow,noarchive', '<meta name="referrer" content="no-referrer">'));
+  assert.throws(() => check('vk.html', 'index,follow'), /noindex policy missing/u);
+  assert.doesNotThrow(() => check('segodnya/index.html', 'index,follow'));
+  assert.throws(() => check('segodnya/index.html', 'noindex,nofollow,noarchive'), /noindex leaked/u);
+  assert.throws(() => check('segodnya/index.html', 'index,follow', '<meta name="referrer" content="no-referrer">'), /secret-candidate policy leaked/u);
 });

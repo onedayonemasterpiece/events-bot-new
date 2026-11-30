@@ -24,3 +24,5 @@
 Публикация: GitHub Actions → NFC VK link production release на main с expected_sha равным текущему полному SHA origin/main. Приёмка только после terminal PASS с HTTP 200 и совпадением SHA256 HTML, затем ручная NFC-проверка целевого экрана приложения на Android/iPhone.
 
 Страница является узким техническим переходником, не новым компонентом сайта; утверждённые общие компоненты дизайн-системы не модифицируются.
+
+Production validation относит автономный `vk.html` к существующей private/noindex policy: обязательны `noindex,nofollow,noarchive`, допустим `no-referrer`. Это не меняет HTML, отдельную публикацию NFC или требование index,follow для страниц афиши.
