@@ -441,3 +441,13 @@ def test_legacy_timed_cache_stays_warm_then_tracks_time_edits(tmp_path, monkeypa
         exporter.build_related(events, **kwargs)
         assert calls == [3], 'unchanged repeat must reuse the verdict'
         events[2]['start_time'] = None
+        exporter.build_related(events, **kwargs)
+        assert calls == [3], 'reverting to baseline can reuse its original verdict'
+        events[1]['start_time'] = None
+        kwargs['anchor_ids'] = {2}
+        cleared = exporter.build_related(events, **kwargs)
+        assert calls == [3, 2], 'timed to empty must invalidate the selected request'
+        assert not cleared['related']['1']['strict_verified'], 'timed peer edit invalidates dependent verdict'
+        exporter.build_related(events, **kwargs)
+        assert calls == [3, 2]
+        events[1]['start_time'] = '11:00'
