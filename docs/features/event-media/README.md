@@ -473,6 +473,13 @@ UTC-day. Semantic uncertain/disagreement без временной ошибки 
 Лимит остаётся для семантически неопределённого результата и ошибок,
 для которых существующий transient scheduler не определяет повтор.
 
+Gallery consumer выбирает только `pending` и наступившие `deferred` pair reviews.
+Terminal `unresolved` не открывается повторно; отсутствие готовой пары передаёт
+работу существующему enrichment для approved изображений. Будущий pair retry
+сохраняет свой срок независимо от geometry follow-up. Проверка наличия pair
+строк ставит review job только при создании новой пары, не ускоряя старые retry.
+Исходные pending фотографии сохраняются до пригодного download/review результата.
+
 ### Semantic duplicate posters
 
 The existing gallery LLM request treats resolution, aspect ratio, orientation

@@ -2617,3 +2617,50 @@ async def test_separate_media_jobs_do_not_reimport_unchanged_missing_source(tmp_
         rows = (await session.execute(select(EventPoster).where(EventPoster.event_id == eid))).scalars().all()
         assert next(p for p in rows if p.catbox_url == missing).review_status != "unavailable"
     await db.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["unresolved", "deferred"])
+async def test_gallery_terminal_or_future_review_does_not_reopen(tmp_path, monkeypatch, status):
+    from datetime import datetime, timezone, timedelta
+    from unittest.mock import AsyncMock
+    now = datetime.now(timezone.utc)
+    db = Database(str(tmp_path / 'bounded-gallery.sqlite'))
+    await db.init()
+    monkeypatch.setattr(event_media, '_download_poster', AsyncMock(side_effect=AssertionError('gallery downloaded again')))
+    monkeypatch.setattr(event_media, '_classify_event_poster_role', AsyncMock(return_value=False))
+    monkeypatch.setattr(event_media, '_next_geometry_candidate_id', AsyncMock(return_value=None))
+    try:
+        async with db.get_session() as session:
+            event = _event()
+            session.add(event)
+            await session.flush()
+            eid = event.id
+            await _apply_posters(session, eid, [
+                PosterCandidate(catbox_url='https://static.example/a.png', sha256='a' * 64),
+                PosterCandidate(catbox_url='https://static.example/b.png', sha256='b' * 64),
+            ])
+            pair = (await session.execute(select(EventMediaPairReview).where(
+                EventMediaPairReview.event_id == eid))).scalar_one()
+            pair.status, pair.attempts, pair.next_run_at = status, 3, now + timedelta(hours=2)
+            session.add(pair)
+            for job in (await session.execute(select(JobOutbox).where(JobOutbox.event_id == eid))).scalars():
+                job.status = JobStatus.done
+                session.add(job)
+            await session.commit()
+        for _ in range(2):
+            await review_next_event_media_pair(eid, db)
+        async with db.get_session() as session:
+            pair = (await session.execute(select(EventMediaPairReview).where(
+                EventMediaPairReview.event_id == eid))).scalar_one()
+            assert (pair.status, pair.attempts) == (status, 3)
+            posters = (await session.execute(select(EventPoster).where(EventPoster.event_id == eid))).scalars().all()
+            assert len(posters) == 2
+            assert {p.catbox_url for p in posters} == {'https://static.example/a.png', 'https://static.example/b.png'}
+            pending = (await session.execute(select(JobOutbox).where(
+                JobOutbox.event_id == eid, JobOutbox.status == JobStatus.pending))).scalars().all()
+            assert len(pending) == int(status == 'deferred')
+            if pending:
+                assert pending[0].next_run_at.replace(tzinfo=timezone.utc) == now + timedelta(hours=2)
+    finally:
+        await db.close()
