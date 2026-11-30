@@ -1,5 +1,14 @@
 # RunCoveer deployment
 
+## Current-catalog validation release, prepared 2026-11-30
+
+Events image: `runcoveer/events:static-current-contracts-20261130`; rollback:
+`runcoveer/events:static-preview-fixtures-20261129`. Exact-main Events-only
+release includes PR 1151 generic CSS/mobile/transport checks and current-catalog
+spatial keyboard selection. The existing browser-gate CI command also runs the
+no-control CSS/mobile/ICS regression. Preserve the existing root stub and active build
+handoff; this image pin alone is not completed HTML or public publication.
+
 ## Автор ежедневного VK-дайджеста экскурсий
 
 Events передаёт номер и данные выпуска через `/data/guide-sol/writer.sock`.

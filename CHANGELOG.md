@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Operations: prepare the Events image pin for the current-catalog validation release and include its no-control regression in the existing browser-gate test command; public site acceptance remains separate.
+
 - Fixed: retain listing CSS, accepted mobile event markup and transport ICS/link checks for current catalogs without the historical preview control event; browser spatial-keyboard checks use the selected current-catalog specimen.
 
 - Fixed: current full-catalog preview checks no longer demand expired historical control events; the synthetic occurrence lab keeps its frozen schedule after its example dates pass. Production and candidate browser gates remain required.
