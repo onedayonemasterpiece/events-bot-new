@@ -17,15 +17,15 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
     monkeypatch.setenv('GOOGLE_API_KEY4', 'test-only')
     monkeypatch.setenv('STATIC_SITE_GEMMA_RELATED_PASSES', '1')
     db = sqlite3.connect(tmp_path / 'catalog.sqlite')
-    db.execute('CREATE TABLE event(id INTEGER PRIMARY KEY, title TEXT)')
-    db.executemany('INSERT INTO event VALUES (?, ?)',
+    db.execute('CREATE TABLE event(id INTEGER PRIMARY KEY, title TEXT, time TEXT)')
+    db.executemany('INSERT INTO event(id,title) VALUES (?, ?)',
                    [(i, f'Программа {i}') for i in range(1, 725)])
     db.commit()
 
     def catalog():
         return [dict(id=row[0], title=row[1], start_date='2026-11-20',
-                     lifecycle_status='active', ticket={})
-                for row in db.execute('SELECT id, title FROM event ORDER BY id')]
+                     lifecycle_status='active', ticket={}, start_time=row[2])
+                for row in db.execute('SELECT id, title, time FROM event ORDER BY id')]
 
     cache_path = tmp_path / 'cache.json'
     old = catalog()
@@ -67,7 +67,7 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
             kwargs['anchor_ids'] = set(anchors or [])
         return exporter.build_related(catalog(), **kwargs)
 
-    db.execute("INSERT INTO event VALUES (725, 'Новая программа')")
+    db.execute("INSERT INTO event(id,title) VALUES (725, 'Новая программа')")
     db.commit()
     result = run()
     assert retrieval == audits == [725]
@@ -79,7 +79,7 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
     assert warm["gemma_verification"]["status"] == "partial"
     assert retrieval == audits == [725], 'unchanged publication must not repeat retrieval/audit'
 
-    db.executemany('INSERT INTO event VALUES (?, ?)',
+    db.executemany('INSERT INTO event(id,title) VALUES (?, ?)',
                    [(i, f'Новая программа {i}') for i in (726, 727, 728)])
     db.commit()
     partial = run(cap=2)
@@ -89,7 +89,7 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
                  if saved['event_fingerprints'].get(str(event['id'])) != exporter.event_fingerprint(event)]
     assert len(remainder) == 1
     assert not partial['related'][str(remainder[0])]['strict_verified']
-    db.execute("INSERT INTO event VALUES (729, 'Ещё новая программа')")
+    db.execute("INSERT INTO event(id,title) VALUES (729, 'Ещё новая программа')")
     db.commit()
     final = run(cap=2, anchors={726, 727, 728, 729})
     assert len(audits) == 5
@@ -105,6 +105,18 @@ def test_first_publication_uses_changed_anchors_and_keeps_capped_work(tmp_path, 
     completed = run(anchors={725, 726, 727, 728, 729})
     assert all(completed['related'][str(i)]['strict_verified'] for i in (1, 725, 726, 727, 728, 729))
     assert completed['related']['117']['strict_verified']
+    before_time_calls = len(audits), len(retrieval)
+    before_time_fingerprints = json.loads(cache_path.read_text())['event_fingerprints']
+    db.execute("UPDATE event SET time='15:00' WHERE id=725")
+    db.commit()
+    retimed = run(anchors={725})
+    assert (len(audits), len(retrieval)) == (before_time_calls[0] + 1, before_time_calls[1] + 1)
+    assert audits[-1] == retrieval[-1] == 725, 'time edit must recheck only the selected anchor'
+    assert retimed['related']['725']['strict_verified']
+    assert retimed['related']['117']['strict_verified']
+    assert json.loads(cache_path.read_text())['event_fingerprints'] == before_time_fingerprints
+    run(anchors={725})
+    assert (len(audits), len(retrieval)) == (before_time_calls[0] + 1, before_time_calls[1] + 1)
     # A policy edit cannot relabel stale old verdicts as globally current.
     before_policy_calls = len(audits), len(retrieval)
     signature = exporter.gemma_related_policy_signature
