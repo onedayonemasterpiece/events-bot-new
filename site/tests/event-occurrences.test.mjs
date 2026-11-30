@@ -163,6 +163,16 @@ test('mixed date/time matrix falls back to explicit semicolon groups', () => {
   assert.equal(result.isComplexSchedule, true);
 });
 
+test('an unlinked occurrence does not scan unrelated catalog identities', () => {
+  const current = event(1, '2026-07-22', '19:00');
+  let identityReads = 0;
+  const unrelated = event(2, '2026-07-23', '19:00');
+  Object.defineProperty(unrelated, 'id', { get() { identityReads += 1; return 2; } });
+  const family = resolveOccurrenceFamily(current, [current, unrelated]);
+  assert.deepEqual(family.memberIds, [1]);
+  assert.equal(identityReads, 0, 'unlinked events must not rebuild the catalog identity index');
+});
+
 test('matching copy without explicit reciprocal links never creates a family', () => {
   const first = event(10, '2026-11-02', '19:00');
   const lookalike = event(11, '2026-11-09', '19:00');
