@@ -490,3 +490,56 @@ def test_shared_create_uses_s3_condition_and_preserves_non_conflict_errors(tmp_p
                 cache_control="public, max-age=31536000, immutable", sha256=_sha(b"css"))
     with pytest.raises(FileExistsError if status == 412 else StorageError):
         S3RootObjectStore(_config(tmp_path), client=Client()).write("media-and-ics", item, create_only=True)
+
+
+@pytest.mark.parametrize("broken", [None, "/", "/segodnya/"])
+def test_stable_smoke_preserves_shared_home_during_switch_and_rollback(tmp_path: Path, broken) -> None:
+    from urllib.parse import urlsplit
+    from static_site_atomic_root import HttpStableSmoke
+
+    store, control = MemoryStore(), MemoryControl()
+    home_keys = (
+        "index.html",
+        "assets/prelaunch/prelaunch-scene-desktop.webp",
+        "assets/prelaunch/prelaunch-scene-mobile.webp",
+        "assets/pwa/announcements-brand-v2-192.png",
+        "assets/pwa/announcements-brand-v2-512.png",
+    )
+    shared = {key: (f"original-placeholder:{key}".encode(), _mime(key)) for key in home_keys}
+
+    class Response:
+        status = 200
+
+        def __init__(self, body, mime):
+            self.body, self.headers = body, {"Content-Type": mime}
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def opener(request, **_kwargs):
+        url = urlsplit(request.full_url)
+        if url.hostname == "storage.yandexcloud.net":
+            body, mime = shared[url.path.removeprefix("/kenigevents.ru/")]
+        else:
+            key = "index.html" if url.path == "/" else url.path.lstrip("/")
+            if key.endswith("/"):
+                key += "index.html"
+            if key in shared:
+                body, mime = shared[key]
+            else:
+                body, mime, _ = store.read("root-green", key)
+            if broken == url.path:
+                body = b"wrong-route-content"
+        return Response(body, mime)
+
+    smoke = HttpStableSmoke("https://kenigevents.ru", opener=opener)
+    receipt = _publish(tmp_path, store, control, smoke)
+    assert receipt["status"] == ("rolled_back" if broken else "promoted")
+    assert control.weights == ({"root-blue": 100, "root-green": 0} if broken else {"root-blue": 0, "root-green": 100})
+    assert not any(bucket == "media-and-ics" for bucket, _ in store.writes)
