@@ -474,6 +474,7 @@ UTC-day. Semantic uncertain/disagreement без временной ошибки 
 для которых существующий transient scheduler не определяет повтор.
 
 Gallery consumer выбирает только `pending` и наступившие `deferred` pair reviews.
+Прерванные running reviews возвращаются существующим stale-running recovery.
 Terminal `unresolved` не открывается повторно; отсутствие готовой пары передаёт
 работу существующему enrichment для approved изображений. Будущий pair retry
 сохраняет свой срок независимо от geometry follow-up. Проверка наличия pair

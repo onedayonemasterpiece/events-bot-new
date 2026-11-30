@@ -2435,6 +2435,7 @@ async def review_next_event_media_pair(event_id: int, db: Any, bot: Any = None) 
     del bot
     now = datetime.now(timezone.utc)
     async with db.get_session() as session:
+        await _recover_stale_running_reviews(session, int(event_id), now=now)
         await ensure_event_media_reviews(session, int(event_id))
         event = await session.get(Event, int(event_id))
         rows = list((await session.execute(select(EventPoster).where(

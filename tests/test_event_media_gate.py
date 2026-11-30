@@ -2417,7 +2417,8 @@ async def test_gallery_edit_preserves_known_postponed_publication_time(monkeypat
 @pytest.mark.asyncio
 @pytest.mark.parametrize('failure', ['503', 'timeout', 'rpd', 'uncertain'])
 @pytest.mark.parametrize('previous_attempts', [0, 2])
-async def test_pair_retry_uses_existing_media_transient_schedule(tmp_path, monkeypatch, failure, previous_attempts):
+@pytest.mark.parametrize('initial_status', ['pending', 'running'])
+async def test_pair_retry_uses_existing_media_transient_schedule(tmp_path, monkeypatch, failure, previous_attempts, initial_status):
     from datetime import datetime, timezone, timedelta
     from google_ai.exceptions import ProviderError, RateLimitError
     now = datetime(2026, 11, 13, 12, tzinfo=timezone.utc)
@@ -2441,6 +2442,8 @@ async def test_pair_retry_uses_existing_media_transient_schedule(tmp_path, monke
         pair = (await session.execute(select(EventMediaPairReview).where(
             EventMediaPairReview.event_id == eid))).scalar_one()
         pair.attempts = previous_attempts
+        pair.status = initial_status
+        pair.updated_at = now - timedelta(minutes=11)
         pair.next_run_at = now  # Due in the same fixed clock used by the worker.
         session.add(pair)
         # Match the real outbox invocation: the current media job is leased.
