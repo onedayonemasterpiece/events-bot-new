@@ -26725,6 +26725,12 @@ async def job_event_media_review(
             fresh = await session.get(Event, int(event_id))
         if fresh is not None:
             await schedule_event_update_tasks(db, fresh)
+    async with db.get_session() as session:
+        selected = (await session.execute(select(EventPoster.review_status).where(
+            EventPoster.event_id == int(event_id),
+            EventPoster.review_status.in_(("approved", "pending_review")),
+        ).order_by(EventPoster.display_order, EventPoster.id).limit(8))).scalars()
+        cdn_failed = max(cdn_failed, sum(status == "pending_review" for status in selected))
     if cdn_failed:
         raise RuntimeError(
             f"event_media_cdn_materialization_pending:event_id={event_id}:failed={cdn_failed}"

@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Fixed: gallery review respects due times, keeps publication waiting for pending source images and resumes failed downloads through the existing retry after transport recovery; no seed-only first carousel or discarded originals.
+
 - Operations: prepare the Events image pin for the current-catalog validation release and include its no-control regression in the existing browser-gate test command; public site acceptance remains separate.
 
 - Fixed: retain listing CSS, accepted mobile event markup and transport ICS/link checks for current catalogs without the historical preview control event; browser spatial-keyboard checks use the selected current-catalog specimen.
