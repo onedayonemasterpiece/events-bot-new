@@ -1,3 +1,10 @@
+> **30 November 2026 owner correction:** restore the existing Kaggle → existing
+> bucket/CDN/domain publication. New ALB/PE resources and their expenses are
+> rejected. Historical ALB/atomic-topology prerequisites below do not block this
+> recovery; [current publication runbook](../../operations/static-site-atomic-root.md#current-production-publication--owner-decision-30-november-2026)
+> defines the existing-bucket path. Full artifact/browser quality and actual
+> public CREATE/UPDATE acceptance remain required. The main prelaunch home stays.
+
 # План production-релиза статических страниц событий
 
 > **Срез:** 2026-08-01

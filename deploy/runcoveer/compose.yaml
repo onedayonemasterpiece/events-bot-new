@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:static-catalog-projection-20261130
+    image: runcoveer/events:static-existing-bucket-20261130
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production
@@ -8,6 +8,7 @@ services:
       GUIDE_VISUAL_DIGEST_VK_MENTIONS: "1"
       GUIDE_DIGEST_SOL_SOCKET: /data/guide-sol/writer.sock
       STATIC_SITE_BUILD_PROFILE: "production-candidate"
+      ENABLE_STATIC_SITE_ROOT_PROMOTION: "1"
       STATIC_SITE_GEMMA_RELATED_VERIFY: "1"
       ENABLE_GUIDE_VISUAL_DIGEST_MAX: "1"
       GUIDE_VIBEPUBLISH_URL: "https://mcp-vibepublish.kenigevents.ru"

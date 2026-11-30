@@ -1,8 +1,37 @@
 # Static-site atomic root: two buckets + Yandex ALB
 
-Status: **implemented in code, default OFF; infrastructure and live cutover do
-not exist yet**. This document is the only production runbook for the atomic
-root publisher. It does not authorize DNS or production changes.
+## Current production publication — owner decision, 30 November 2026
+
+Restore the existing Kaggle → Object Storage bucket `kenigevents.ru` → CDN/domain
+chain. The owner explicitly rejected new infrastructure and ALB/PE expenses in
+the recovery native thread. The ALB proposal below is historical and is not a
+prerequisite for this publication. No new bucket, load balancer, service or DNS
+change is required. The historical ALB operator CLI remains separate and must
+not be run as part of this recovery.
+
+The ordinary Smart Update/Kaggle path validates the full production-root
+artifact, then publishes it using existing `KENIGEVENTS_SITE_YC_*` credentials.
+`ENABLE_STATIC_SITE_SECRET_PUBLISH` retains private review delivery;
+`ENABLE_STATIC_SITE_ROOT_PROMOTION=1` enables the existing-bucket public upload.
+No blue/green inventory or `STATIC_SITE_ROOT_PROMOTION_MODE` is used by runtime.
+The flag stays off by default; turn it on for the authorized production recovery
+after deploying this merged source. No manual publication step per update.
+
+Publication reuses immutable `_astro/` uploads, writes other dependencies before
+HTML, and writes the checked build manifest last. S3 object replacement is
+atomic per object; an interrupted multi-file update is retried by the existing
+job and does not provide whole-site atomic switching. Existing objects are not
+listed or deleted, so old assets and review links remain available. The root
+`index.html`, prelaunch assets and two approved brand icons are never written;
+media `/p/`, stable ICS and review/control keys are excluded by existing archive
+validation. Public smoke checks listings against the release and the held home
+against the unchanged origin. A public upload failure remains a job failure.
+
+Live acceptance still requires actual generated public pages/assets/navigation,
+Smart Update CREATE/UPDATE and a subsequent ordinary cycle. Source tests and
+preview success do not satisfy those checks.
+
+## Historical ALB proposal (superseded for recovery)
 
 ## Safety model
 

@@ -1,15 +1,9 @@
-"""Fail-closed blue/green publication for the static production root.
+"""Checked static-site publication with the existing site bucket/CDN.
 
-The active Object Storage bucket is never an upload target.  A checked
-``production_root`` archive is reconciled into the inactive bucket, verified
-byte-for-byte, and only then made active through the ALB control plane.  The
-two weight updates intentionally enable the new complete tree before disabling
-the old complete tree: an interrupted convergence may serve old or new bytes,
-but it can never expose a partially copied tree.
-
-The module is importable by ``main.py`` and also provides a plan/apply CLI for
-operators.  Production enablement is deliberately outside this file and stays
-default-off in ``.env.example``.
+Smart Update uses ``publish_atomic_root_from_env`` (historical entry-point name)
+to upload public pages while preserving the home stub and private review keys.
+The historical two-bucket/ALB implementation below is retained for its separate
+operator CLI; it is not a prerequisite for ordinary publication.
 """
 
 from __future__ import annotations
@@ -18,11 +12,13 @@ import argparse
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, Sequence
@@ -448,8 +444,9 @@ class YandexAlbCliAdapter:
 
 
 class S3RootObjectStore:
-    def __init__(self, config: RootPublisherConfig, *, client: Any | None = None):
+    def __init__(self, config: RootPublisherConfig | None = None, *, client: Any | None = None):
         if client is None:
+            assert config is not None
             import boto3
 
             client = boto3.client(
@@ -1226,25 +1223,46 @@ def publish_atomic_root_from_env(
     build_result: Mapping[str, Any],
     extraction_root: str | os.PathLike[str] | None = None,
 ) -> dict[str, Any]:
-    config = RootPublisherConfig.from_env(extraction_root=extraction_root)
-    control = YandexAlbCliAdapter(config)
-    store = S3RootObjectStore(config)
-    shared_store = store
-    if config.mode == "apply":
-        from scripts.publish_static_site_preview import create_client
+    """Publish the checked root into the existing site bucket (owner 30 Nov).
 
-        shared_client, _ = create_client()
-        shared_store = S3RootObjectStore(config, client=shared_client)
-    smoke = HttpStableSmoke(config.public_base_url, shared_bucket=config.shared_asset_bucket)
-    return publish_atomic_root_archive(
+    The historical entry-point name is retained for its runtime caller. No ALB,
+    bucket enumeration, deletion, or new infrastructure is involved. S3 replaces
+    each object atomically; this does not claim whole-site atomic switching.
+    """
+    from scripts.publish_static_site_preview import create_client
+
+    client, bucket = create_client()
+    public_base = (os.getenv("KENIGEVENTS_SITE_PUBLIC_BASE_URL") or "https://kenigevents.ru").rstrip("/")
+    release = validate_root_archive(
         archive_path,
         build_result=build_result,
-        config=config,
-        control=control,
-        store=store,
-        shared_store=shared_store,
-        smoke=smoke,
+        extraction_root=extraction_root or "/data/static_site_builder/root-publication",
+        expected_site_origin=public_base,
     )
+    store = S3RootObjectStore(client=client)
+    try:
+        logging.info("static_site_root: upload started build_id=%s bucket=%s", release.build_id, bucket)
+        # Retained hashed assets keep previously served HTML renderable.
+        _publish_shared_assets(store, bucket, release)
+        files = [item for item in release.files
+                 if item["key"] not in PRESERVED_HOME_KEYS
+                 and not str(item["key"]).startswith(("_astro/", "assets/prelaunch/"))]
+        # Dependencies first, pages second, release manifest last. Existing
+        # private/media objects and retired page URLs are never deleted here.
+        for group in (
+            [item for item in files if not str(item["key"]).endswith(".html") and item["key"] != "static-release-manifest.json"],
+            [item for item in files if str(item["key"]).endswith(".html")],
+            [item for item in files if item["key"] == "static-release-manifest.json"],
+        ):
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(lambda item: store.write(bucket, item), group))
+        HttpStableSmoke(public_base, shared_bucket=bucket).verify(release=release, nonce=release.build_id)
+        logging.info("static_site_root: upload verified build_id=%s bucket=%s", release.build_id, bucket)
+        return {"status": "published", "bucket": bucket, "build_id": release.build_id,
+                "object_count": len(files), "preserved_home": True, "verified_at": iso_utc()}
+    finally:
+        shutil.rmtree(release.root, ignore_errors=True)
+
 
 
 def _cli() -> int:
@@ -1256,7 +1274,20 @@ def _cli() -> int:
     if args.mode:
         os.environ["STATIC_SITE_ROOT_PROMOTION_MODE"] = args.mode
     result = json.loads(Path(args.result).read_text(encoding="utf-8"))
-    receipt = publish_atomic_root_from_env(args.archive, build_result=result)
+    # This operator CLI remains the historical ALB plan/apply tool. The normal
+    # Smart Update runtime entry point above uses the owner's existing bucket.
+    config = RootPublisherConfig.from_env()
+    store = S3RootObjectStore(config)
+    shared_store = store
+    if config.mode == "apply":
+        from scripts.publish_static_site_preview import create_client
+        shared_client, _ = create_client()
+        shared_store = S3RootObjectStore(config, client=shared_client)
+    receipt = publish_atomic_root_archive(
+        args.archive, build_result=result, config=config,
+        control=YandexAlbCliAdapter(config), store=store, shared_store=shared_store,
+        smoke=HttpStableSmoke(config.public_base_url, shared_bucket=config.shared_asset_bucket),
+    )
     # Receipt has no credentials or bearer tokens and is safe for operator IO.
     print(json.dumps(receipt, ensure_ascii=False, indent=2, sort_keys=True))
     return 0 if receipt.get("status") not in {"rolled_back"} else 2

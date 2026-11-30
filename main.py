@@ -25443,10 +25443,8 @@ async def _finish_static_site_candidate(
                 raise StaticSitePermanentError(
                     "atomic_root_promotion_requires_checked_secret_candidate_publication"
                 )
-            # validate_production_candidate_result has already checked the complete
-            # artifact set and all root/candidate browser gates.  Resolve and hash
-            # the root archive again immediately before crossing the publisher
-            # boundary; the publisher can write only the ALB-inactive root bucket.
+            # Use the checked root artifact for the existing bucket/CDN publisher.
+            # The owner keeps the prelaunch home; no ALB inventory is required.
             root_archive = await asyncio.to_thread(
                 resolve_checked_static_site_artifact,
                 result,
