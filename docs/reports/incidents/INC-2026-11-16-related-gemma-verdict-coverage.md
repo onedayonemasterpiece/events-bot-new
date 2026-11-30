@@ -165,3 +165,6 @@ The two profile suites pass 49 tests offline. This verifies input delivery
 and incremental cache behavior, not improved model judgments. No live bank,
 production release, data repair or old VK edit was performed. The incident
 remains open pending source review and ordinary live semantic acceptance.
+
+
+PR 1160 review correction (30 November): exact first revision fe2887b2 invalidated all legacy requests containing timed events. The revised consumer retains legacy identities using initial per-event time baselines in the existing cache, then invalidates requests when their time differs. This is metadata in the same cache, not a second cache or a global policy/catalog fingerprint change. A parent-generated timed cache fixture now covers both full and scoped unchanged runs, a time edit and a no-call repeat. 50 profile tests pass offline. Production net +16 exceeds the original +4 budget by 12; this increase is explicitly submitted for independent simplicity review before release. Limitation: old caches contain no historical time, so edits before the first baseline capture cannot be distinguished from unchanged legacy input. Existing verdicts are preserved, not relabelled as newly judged with the added period/time facts. No live model bank or deployment was performed.

@@ -4471,6 +4471,18 @@ def gemma_related_policy_signature(*, model: str) -> str:
     return hashlib.sha1(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def gemma_related_event_fingerprints(events, cache):
+    # Legacy cache keys omit time. Keep their initial time as the baseline;
+    # subsequent edits invalidate only requests containing the edited event.
+    baselines = cache.setdefault("gemma_time_baselines", {})
+    return {
+        str(event["id"]): event_fingerprint(event) + (
+            f":{event.get('start_time') or ''}"
+            if event.get("start_time") != baselines.setdefault(str(event["id"]), event.get("start_time")) else "")
+        for event in events
+    }
+
+
 def gemma_related_audit_cache_key(*, model, policy_signature, anchor_id, fingerprints, candidate_ids):
     return hashlib.sha1(json.dumps({
         "model": model,
@@ -4548,7 +4560,7 @@ def maybe_apply_gemma_audit(
         return chains, meta
     by_id = {int(event["id"]): event for event in events}
     audit_cache = cache.setdefault("gemma_audit_cache", {})
-    fingerprints = {str(event["id"]): event_fingerprint(event) + (f":{event['start_time']}" if event.get("start_time") else "") for event in events}
+    fingerprints = gemma_related_event_fingerprints(events, cache)
     candidate_limit = int(meta["retry_policy"]["candidate_limit"])
     pass_count = int(meta["retry_policy"].get("pass_count") or 1)
     total_candidate_limit = candidate_limit * pass_count
@@ -5010,7 +5022,7 @@ def build_related(
              or (cache.get("graph_reciprocity") or {}).get("event_count") == len(events))
     )
     gemma_policy_signature = gemma_related_policy_signature(model=gemma_model) if gemma_verify else None
-    audit_fingerprints = {str(event["id"]): event_fingerprint(event) + (f":{event['start_time']}" if event.get("start_time") else "") for event in events}
+    audit_fingerprints = gemma_related_event_fingerprints(events, cache)
     candidate_limit = max(6, min(12, int(os.getenv("STATIC_SITE_GEMMA_RELATED_CANDIDATE_LIMIT", "10") or "10")))
     pass_count = max(1, min(3, int(os.getenv("STATIC_SITE_GEMMA_RELATED_PASSES", "2") or "2")))
     cached_verified_event_ids = {
@@ -5233,6 +5245,7 @@ def build_related(
         "graph_reciprocity": graph_meta,
         "retrieval_receipt": retrieval_receipt,
         "gemma_audit_cache": cache.get("gemma_audit_cache", {}),
+        "gemma_time_baselines": cache.get("gemma_time_baselines", {}),
         "gemma_verification": gemma_meta,
         "gemma_verified_model": (
             gemma_model
