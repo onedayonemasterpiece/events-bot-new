@@ -1,3 +1,9 @@
+> **30 November owner correction:** public recovery uses the existing site
+> bucket/CDN/domain, not new ALB infrastructure. See the [current publication
+> runbook](../../operations/static-site-atomic-root.md#current-production-publication--owner-decision-30-november-2026).
+> Historical topology restrictions below are superseded; full build/browser
+> checks remain. Preserve the public prelaunch home.
+
 # Astro SSG preview — event pages
 
 > **Status:** accepted v11 full-catalog baseline plus v12 fidelity/idempotency corrections are the primary preproduction event templates; checked immutable secret candidates are refreshed through Smart Update/Kaggle. Production-root rollout remains pending.

@@ -261,11 +261,13 @@ reports plus settled related-section and `1536×864` viewport screenshots; the
 trusted runner rejects an absent, extra or mismatched artifact kind. Only the
 secret-candidate tree can be published. CDN host `static.kenigevents.ru` is configured for
 the static-site bucket and also serves mirrored event media `/p/...` plus stable
-calendar files `/ics/<event_id>.ics`. Production root activation must never use
-an Object Storage pointer or sequential copy. The implemented default-off path
-reconciles the inactive one of two complete page-only buckets, verifies it, and
-converges Yandex ALB weights. Live buckets/ALB/DNS are still absent, so root
-apply remains `NO-GO`. For
+calendar files `/ics/<event_id>.ics`. Production root publication follows the owner's 30 November decision: use the
+existing site bucket/CDN, preserve the home stub and private review namespace.
+The existing runtime flag publishes the checked production-root archive using
+existing site credentials; no ALB/PE provisioning is required. The historical
+whole-tree ALB plan is superseded for this recovery. See the
+[current publication runbook](static-site-atomic-root.md#current-production-publication--owner-decision-30-november-2026).
+For
 preview/focus-group builds pass:
 
 - `PUBLIC_ASTRO_ASSET_BASE_URL=https://static.kenigevents.ru/{buildId}` or runner `--astro-asset-base-url`;
