@@ -16,6 +16,13 @@ source/runtime inventory and reviewed AS-IS evidence without changing Astro or
 creating/merging design-system resources. It keeps the immutable candidate and
 the independently published prelaunch root as separate identity planes.
 
+## Static occurrence rendering cost
+
+Occurrence families use explicit reciprocal links and sort their own members.
+An event without linked dates does not need a catalog identity scan, and the
+resolver accepts the existing catalog without sorting it first. These shortcuts
+preserve family validation and output; they add no cache or runtime mode.
+
 ## Related-only cold audit budget (2026-11-15)
 
 `--gemma-related-max-anchors` / `STATIC_SITE_GEMMA_RELATED_MAX_ANCHORS`

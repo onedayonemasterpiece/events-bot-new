@@ -274,6 +274,7 @@ function isFutureStartingEvent(event: Pick<PreviewEvent, 'start_date'>): boolean
 }
 
 export function getLinkedSessionIds(event: PreviewEvent): number[] {
+  if (!event.other_date_ids?.length) return [];
   return getOccurrenceFamily(event).memberIds.filter((id) => id !== event.id);
 }
 
@@ -282,7 +283,7 @@ export function collapseLinkedSessionEvents(events: PreviewEvent[]): PreviewEven
 }
 
 export function getOccurrenceFamily(event: PreviewEvent): OccurrenceFamily {
-  return resolveOccurrenceFamily(event, getEvents(), { currentDate: getCurrentDate() });
+  return resolveOccurrenceFamily(event, data.events, { currentDate: getCurrentDate() });
 }
 
 export function getOccurrencePresentation(event: PreviewEvent): OccurrencePresentation {
