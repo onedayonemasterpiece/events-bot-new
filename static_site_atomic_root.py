@@ -70,12 +70,18 @@ ROOT_REQUIRED_ROUTES = (
     "manifest.webmanifest",
 )
 ROOT_SMOKE_KEYS = (
-    "index.html",
     "segodnya/index.html",
     "poisk/index.html",
     "manifest.webmanifest",
     "fokus-gruppa/priglashenie/index.html",
     "fokus-gruppa/manifest.webmanifest",
+)
+PRESERVED_HOME_KEYS = (
+    "index.html",
+    "assets/prelaunch/prelaunch-scene-desktop.webp",
+    "assets/prelaunch/prelaunch-scene-mobile.webp",
+    "assets/pwa/announcements-brand-v2-192.png",
+    "assets/pwa/announcements-brand-v2-512.png",
 )
 ROOT_PROTECTED_PREFIXES = ("_review/", "_static/", "ics/", "p/")
 ROOT_PROTECTED_KEYS = {"current.json", "previous.json", "promotion-lease.json"}
@@ -523,8 +529,9 @@ class S3RootObjectStore:
 
 
 class HttpStableSmoke:
-    def __init__(self, public_base_url: str, *, opener: Callable[..., Any] = urlopen):
+    def __init__(self, public_base_url: str, *, shared_bucket: str = "kenigevents.ru", opener: Callable[..., Any] = urlopen):
         self.public_base_url = public_base_url.rstrip("/")
+        self.shared_bucket = shared_bucket
         self.opener = opener
 
     @staticmethod
@@ -537,8 +544,19 @@ class HttpStableSmoke:
 
     def verify(self, *, release: "CheckedRootRelease", nonce: str) -> None:
         files = {str(item["key"]): item for item in release.files}
-        for key in ROOT_SMOKE_KEYS:
-            item = files[key]
+        for key in (*PRESERVED_HOME_KEYS, *ROOT_SMOKE_KEYS):
+            if key in PRESERVED_HOME_KEYS:
+                source_url = f"https://storage.yandexcloud.net/{self.shared_bucket}/{key}"
+                try:
+                    with self.opener(Request(source_url), timeout=30) as source:
+                        expected_sha = _sha256_bytes(source.read())
+                        expected_type = str(source.headers.get("Content-Type") or "").split(";")[0]
+                except HTTPError as exc:
+                    raise StaticSiteRetryableError(f"atomic_root_shared_home_http:{key}:{exc.code}") from exc
+            else:
+                item = files[key]
+                expected_sha = item["sha256"]
+                expected_type = str(item["content_type"]).split(";")[0]
             url = f"{self.public_base_url}{self._url_path(key)}?{urlencode({'root-release': nonce})}"
             request = Request(
                 url,
@@ -551,9 +569,8 @@ class HttpStableSmoke:
                     content_type = str(response.headers.get("Content-Type") or "").split(";")[0]
             except HTTPError as exc:
                 raise StaticSiteRetryableError(f"atomic_root_smoke_http:{key}:{exc.code}") from exc
-            if status != 200 or _sha256_bytes(body) != item["sha256"]:
+            if status != 200 or _sha256_bytes(body) != expected_sha:
                 raise StaticSiteRetryableError(f"atomic_root_smoke_hash_mismatch:{key}")
-            expected_type = str(item["content_type"]).split(";")[0]
             if content_type != expected_type:
                 raise StaticSiteRetryableError(f"atomic_root_smoke_mime_mismatch:{key}")
 
@@ -1218,7 +1235,7 @@ def publish_atomic_root_from_env(
 
         shared_client, _ = create_client()
         shared_store = S3RootObjectStore(config, client=shared_client)
-    smoke = HttpStableSmoke(config.public_base_url)
+    smoke = HttpStableSmoke(config.public_base_url, shared_bucket=config.shared_asset_bucket)
     return publish_atomic_root_archive(
         archive_path,
         build_result=build_result,

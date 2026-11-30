@@ -16,6 +16,17 @@ kenigevents-root-green (complete tree) ─┘
 kenigevents.ru (existing bucket) = media `/p/*`, stable `/ics/*`, review links
 ```
 
+The owner has deferred replacement of the prelaunch home. Exact `/` and
+`/index.html`, both `/assets/prelaunch/prelaunch-scene-{desktop,mobile}.webp`,
+and `/assets/pwa/announcements-brand-v2-{192,512}.png` must route to their
+existing shared-bucket objects ahead of the root catch-all. The stable smoke
+compares these protected objects with that shared origin, while Today, Search
+and the remaining smoke routes must match the new checked release. The generated
+home remains in each complete root artifact; it is not the public home during
+this hold. The infrastructure route exceptions are staged in the existing PR 1126 source
+handoff and must be reviewed and installed before enabling promotion. This does not authorize that draft's
+infrastructure changes.
+
 Exactly one root backend normally has positive weight. A release is extracted
 from the hash-checked `production_root` archive, and every manifest file is
 rechecked locally for path, SHA-256, size and MIME. The publisher then:
