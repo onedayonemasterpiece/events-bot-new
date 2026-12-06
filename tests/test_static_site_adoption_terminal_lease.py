@@ -7,7 +7,7 @@ import scripts.run_static_site_builder_kaggle as runner
 from db import Database
 from kaggle_status import create_kaggle_run_config
 
-@pytest.mark.parametrize('remote,matched,expected', [(status, True, 'failed') for status in ('ERROR', 'FAILED', 'CANCELLED', 'CANCELED')] + [('RUNNING', True, 'alive'), ('UNKNOWN', True, 'alive'), ('ERROR', False, 'alive')])
+@pytest.mark.parametrize('remote,matched,expected', [(status, True, 'failed') for status in ('ERROR', 'FAILED', 'CANCELLED', 'CANCELED')] + [('RUNNING', True, 'alive'), ('QUEUED', True, 'alive'), ('UNKNOWN', True, 'alive'), ('ERROR', False, 'alive')])
 def test_authoritative_terminal_releases_exact_lease(tmp_path, monkeypatch, remote, matched, expected):
     monkeypatch.setenv('KAGGLE_STATUS_CALLBACK_URL', 'https://example.test/internal/kaggle/run-event')
     path = str(tmp_path / 'db.sqlite')
@@ -15,9 +15,9 @@ def test_authoritative_terminal_releases_exact_lease(tmp_path, monkeypatch, remo
         db = Database(path)
         await db.init()
         await create_kaggle_run_config(db, run_id='old-run', session_id=None, kind='static_site_builder', notebook='StaticSiteBuilder')
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc) - timedelta(hours=5 if remote == 'QUEUED' else 0)
         async with db.raw_conn() as conn:
-            await conn.execute("UPDATE kaggle_run_ledger SET status='alive',phase='export' WHERE run_id='old-run'")
+            await conn.execute("UPDATE kaggle_run_ledger SET status='alive',phase='export',created_at=?,updated_at=?,last_heartbeat_at=? WHERE run_id='old-run'", (now.isoformat(), now.isoformat(), now.isoformat()))
             for resource, run in [('static_site:builder', 'old-run'), ('unrelated', 'another-run')]:
                 await conn.execute("INSERT INTO kaggle_resource_lease(resource_key,run_id,holder_kind,status,acquired_at,expires_at,updated_at) VALUES (?,?,'kaggle','active',?,?,?)", (resource,run,now.isoformat(),(now+timedelta(hours=3)).isoformat(),now.isoformat()))
             await conn.commit()
@@ -34,7 +34,7 @@ def test_authoritative_terminal_releases_exact_lease(tmp_path, monkeypatch, remo
         actual = conn.execute("SELECT status FROM kaggle_run_ledger WHERE run_id='old-run'").fetchone()[0]
         lease = conn.execute("SELECT status FROM kaggle_resource_lease WHERE resource_key='static_site:builder'").fetchone()[0]
         unrelated = conn.execute("SELECT status FROM kaggle_resource_lease WHERE resource_key='unrelated'").fetchone()[0]
-    assert code == (75 if remote == 'RUNNING' and matched else 76)
+    assert code == (75 if remote in {'RUNNING', 'QUEUED'} and matched else 76)
     assert unrelated == 'active'
     assert actual == expected
     assert lease == ('released' if expected == 'failed' else 'active')

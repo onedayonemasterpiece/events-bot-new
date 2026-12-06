@@ -28,6 +28,7 @@ from static_site_release import (
     EVENT_PUBLIC_REVISION_FIELDS,
     create_immutable_projection_snapshot, event_public_revision,
     prune_immutable_snapshots,
+    static_site_owner_permanently_failed,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,13 +92,17 @@ def static_release_guard(db_path: str, *, now: datetime | None = None) -> dict[s
                 "SELECT active_job_id, last_success_at FROM static_site_build_state "
                 "WHERE release_channel='secret_preview'"
             ).fetchone()
+            owner_failed = bool(
+                row and row[0] is not None
+                and static_site_owner_permanently_failed(con, row[0])
+            )
     except sqlite3.Error:
         # Fail open for deployments that do not have the static-site release
         # schema. The vector sync's own complete-receipt gates still apply.
         return None
     if not row:
         return None
-    if row[0] is not None:
+    if row[0] is not None and not owner_failed:
         return {
             "reason": "static_build_active",
             "retry_at": current + timedelta(minutes=5),

@@ -737,6 +737,47 @@ def test_terminal_remote_claim_blocks_followup_until_exact_recovery(
     }
 
 
+@pytest.mark.parametrize(
+    "remote_status,terminal_at,owner_status,owner_reason,released",
+    [
+        ("failed", "2026-07-20T12:00:10Z", "error", "failed", True),
+        ("cancelled", "2026-07-20T12:00:10Z", "error", "failed", True),
+        ("done", "2026-07-20T12:00:10Z", "error", "failed", False),
+        ("running", None, "error", "failed", False),
+        ("failed", None, "error", "failed", False),
+        ("failed", "2026-07-20T12:00:10Z", "pending", None, False),
+        ("failed", "2026-07-20T12:00:10Z", "running", None, False),
+        ("failed", "2026-07-20T12:00:10Z", "error", None, False),
+    ],
+)
+def test_permanently_failed_owner_does_not_deadlock_vector_and_next_build(
+    tmp_path, remote_status, terminal_at, owner_status, owner_reason, released
+):
+    from event_vector_sync import static_release_guard
+
+    database = tmp_path / "failed-owner.sqlite"
+    _fingerprint_db(database)
+    now = datetime(2026, 7, 20, 12, tzinfo=timezone.utc)
+    claim_static_site_build(
+        database, job_id=41, run_id="old-run", input_fingerprint="c" * 64,
+        effective_date="2026-07-20", request_watermark="old", now=now,
+    )
+    with sqlite3.connect(database) as con:
+        con.execute("ALTER TABLE joboutbox ADD COLUMN status TEXT")
+        con.execute("ALTER TABLE joboutbox ADD COLUMN terminal_reason TEXT")
+        con.execute("INSERT INTO joboutbox(id, status, terminal_reason) VALUES(41, ?, ?)", (owner_status, owner_reason))
+        con.execute("CREATE TABLE kaggle_run_ledger(run_id TEXT PRIMARY KEY, status TEXT, terminal_at TEXT, updated_at TEXT, last_heartbeat_at TEXT)")
+        con.execute("INSERT INTO kaggle_run_ledger VALUES('old-run', ?, ?, ?, ?)", (remote_status, terminal_at, now.isoformat(), now.isoformat()))
+    guard = static_release_guard(str(database), now=now + timedelta(seconds=20))
+    assert (guard is None) == released
+    replacement = claim_static_site_build(
+        database, job_id=42, run_id="new-run", input_fingerprint="d" * 64,
+        effective_date="2026-07-20", request_watermark="new",
+        now=now + timedelta(seconds=20),
+    )
+    assert replacement.action == ("claimed" if released else "busy")
+
+
 class _MemoryS3:
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], dict[str, object]] = {}
