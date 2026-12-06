@@ -907,3 +907,47 @@ inputs; subsequent effects stay in its pending follow-up.
 ### Related data survive an application release
 
 A recovered related-only run returns saved recommendations for its frozen catalog, not evidence that the current app image executed. When both the current profile and original handoff are related-only, adoption uses the original run, repo SHA and immutable dataset. It does not require the current image manifest or tree to match. Existing run/input/clock, source schema and artifact validation remain; the original cache and JSON are imported together by the ordinary adoption path. Per-anchor strict readiness still controls first VK publication. New imports absent from that snapshot require the next vector/related batch. The producer's existing policy-keyed audit cache decides reuse on that batch; no configuration matcher is added. HTML candidate adoption retains its exact current-image requirements.
+
+
+## Temporary debugging while Kaggle allocation takes hours
+
+The owner reported roughly five-hour CPU allocation queues on 6 December 2026.
+Queue time is separate from execution failure. Retain the exact queued run and
+its frozen input; do not push another notebook for each source edit. The RKB
+session `01a19b2a-fbbe-7b71-a7b1-57e9daa5a8d7` exposed both replacing a queued
+run's frozen checkpoint with latest and deleting its input before allocation.
+Neither is a valid way to shorten the wait.
+
+Use the existing local tools for the short iteration:
+
+1. Reproduce queue/claim/export defects with the affected pytest files and a
+   disposable SQLite fixture. For the terminal-owner/vector cycle:
+   `pytest -q tests/test_static_site_release.py tests/test_event_vector_sync.py`.
+2. For rendering/export changes, reuse the production exporter and Astro
+   build/check commands with a bounded fixture, fixed build clock and original
+   dependency lock. Keep the fixture and output in managed retained evidence;
+   do not copy production credentials or the full remote corpus. Run the
+   affected contract/browser checks where the configured browser is available.
+3. Keep one ordinary Kaggle launch for the checked change set. Reconcile its
+   existing run before replacement; local success does not establish Kaggle
+   output transfer, status reconciliation or public publication acceptance.
+
+StaticSiteBuilder is presently a batch script, not the RKB WSS read-handler
+runtime. It has no existing handler-update channel to reuse. Do not promise
+warm code swapping or create a second controller just for this incident.
+An already running notebook keeps its immutable source. Local iteration needs
+no notebook allocation. Environment/package/provider-specific failures still
+need a real Kaggle verification after the local checks pass.
+
+Review the existing wait limits before long-queue acceptance: the manual waited
+runner defaults to 45 minutes, the Events command to 90 minutes, and the outbox
+runtime budget to 14400 seconds. Those source values are shorter than the
+reported queue. Ordinary non-forced builds already submit with `--no-wait` and
+adopt the exact remote later; do not apply the manual waited command to a queued
+production run. Input retention and terminal status handling must remain tied
+to the actual run rather than treating elapsed allocation time as failure.
+
+A final-error outbox owner whose exact remote also has a failed/cancelled
+terminal outcome no longer holds the vector lane or blocks a normal successor
+claim. Live, unknown, successful and still-recoverable owners retain the
+existing protection. No production claim is manually reset for this case.

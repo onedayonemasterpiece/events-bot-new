@@ -1447,6 +1447,22 @@ def recoverable_static_site_build(
         connection.close()
 
 
+def static_site_owner_permanently_failed(connection: sqlite3.Connection, job_id: int) -> bool:
+    """A failed remote cannot hold the lanes after its owner is finally rejected."""
+    try:
+        return connection.execute(
+            "SELECT 1 FROM static_site_build_state s "
+            "JOIN joboutbox j ON j.id=s.active_job_id "
+            "JOIN kaggle_run_ledger r ON r.run_id=s.active_run_id "
+            "WHERE s.release_channel=? AND s.active_job_id=? "
+            "AND j.status='error' AND j.terminal_reason='failed' "
+            "AND r.status IN ('failed', 'error', 'cancelled') AND r.terminal_at IS NOT NULL",
+            (RELEASE_CHANNEL_SECRET, job_id),
+        ).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False  # Older schemas retain their existing claim protection.
+
+
 def claim_static_site_build(
     database_path: str | os.PathLike[str],
     *,
@@ -1495,7 +1511,7 @@ def claim_static_site_build(
             active_job_id,
             active_effective_date,
         ) = row
-        if active_token:
+        if active_token and not static_site_owner_permanently_failed(connection, active_job_id):
             claimed_at = _parse_db_timestamp(active_claimed_at)
             claim_fresh = bool(claimed_at and (now_utc - claimed_at).total_seconds() <= stale_seconds)
             terminal_status = (

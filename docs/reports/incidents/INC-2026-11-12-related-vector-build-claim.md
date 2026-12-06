@@ -531,3 +531,22 @@ cases. Local checks do not mean deployed. Semantic calibration and subsequent
 ordinary publication verification remain open. Targeted owner-authorized repairs
 of the two posts were separately completed and visually checked; other old posts
 and comments are not rewritten.
+
+
+### 6 December: permanently rejected owner still blocked the vector lane
+
+The recovery runtime retained owner179420 after both the remote failed on
+2 December and its outbox row became final error/terminal_reason failed.
+Vector sync kept returning static_build_active; follow-up179463 then deferred
+on static_site_waiting_vector. Healthy readiness did not expose this cycle.
+
+The normal read-only vector guard and atomic build claim now share the existing
+outbox/ledger terminal facts. Only a finally rejected owner with an exact
+failed/error/cancelled terminal remote ceases to block those lanes. No new
+writer, state field, timer or manual claim reset is introduced. Successful,
+live, unknown and retryable owners retain exact-recovery protection.
+The distinguishing fixture reproduces both blocked lanes before the change;
+negative controls retain successful/live/nonterminal and recoverable owners.
+Local regression passed 58 tests. Production deployment and ordinary vector/
+build progression have not yet been performed for this change. Website
+restoration and this incident remain open.

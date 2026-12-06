@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Fixed: a permanently rejected static-build owner with an exact failed remote no longer deadlocks vector sync and the next ordinary build. Live and recoverable runs keep their single-flight protection.
+
 - Fixed: the existing related-event verifier receives event end dates and start times; time edits invalidate only its request cache while preserving the catalog fingerprint and incremental anchor scope. Live semantic quality remains to be checked.
 
 - Fixed: atomic publication smoke preserves the existing prelaunch home and its assets while verifying the new listing pages, instead of rolling back a correct release because the home is intentionally held.
