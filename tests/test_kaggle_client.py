@@ -860,3 +860,23 @@ def test_output_filter_is_forwarded_before_provider_download(monkeypatch, tmp_pa
     client.download_kernel_output('owner/kernel', path=tmp_path)
     assert 'file_pattern' not in calls[1]
     assert calls[1]['page_size'] == 500
+
+
+@pytest.mark.parametrize("method,api_method", [
+    ("create_dataset", "dataset_create_new"),
+    ("create_dataset_version", "dataset_create_version"),
+])
+@pytest.mark.parametrize("error", ["provider rejected creation", "slug already exists", None])
+def test_dataset_creation_honors_sdk_error_response(monkeypatch, tmp_path, method, api_method, error):
+    _install_dummy_kaggle(monkeypatch)
+    module = importlib.import_module("video_announce.kaggle_client")
+    client = module.KaggleClient()
+    api = types.SimpleNamespace(**{
+        api_method: lambda *args, **kwargs: types.SimpleNamespace(error=error)
+    })
+    monkeypatch.setattr(client, "_get_api", lambda: api)
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            getattr(client, method)(tmp_path)
+    else:
+        getattr(client, method)(tmp_path)

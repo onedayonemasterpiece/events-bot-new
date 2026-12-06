@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Fixed: Kaggle Dataset create/version SDK error responses now raise through the ordinary failure path; status-input preparation errors terminate their unsubmitted run instead of retaining a created owner.
+
 - Fixed: a permanently rejected static-build owner with an exact failed remote no longer deadlocks vector sync and the next ordinary build. Live and recoverable runs keep their single-flight protection.
 
 - Fixed: the existing related-event verifier receives event end dates and start times; time edits invalidate only its request cache while preserving the catalog fingerprint and incremental anchor scope. Live semantic quality remains to be checked.

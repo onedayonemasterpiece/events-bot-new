@@ -1293,16 +1293,26 @@ def create_status_dataset_if_configured(
     )
     if not config:
         return None
-    status_dataset = create_kaggle_status_dataset(
-        client,
-        username=env_user,
-        slug_prefix='status-static-site-builder',
-        run_id=run_id,
-        config=config,
-    )
-    if status_dataset:
-        wait_dataset_ready(client, status_dataset, expected_files=['kaggle_run.json', 'kaggle_status_client.py'])
-        print(f'[static-site-kaggle] status dataset ready: {status_dataset}', flush=True)
+    try:
+        status_dataset = create_kaggle_status_dataset(
+            client,
+            username=env_user,
+            slug_prefix='status-static-site-builder',
+            run_id=run_id,
+            config=config,
+        )
+        if status_dataset:
+            wait_dataset_ready(client, status_dataset, expected_files=['kaggle_run.json', 'kaggle_status_client.py'])
+            print(f'[static-site-kaggle] status dataset ready: {status_dataset}', flush=True)
+    except Exception:
+        # This function only stages inputs; no notebook push has occurred.
+        from kaggle_status import reconcile_kaggle_run_failure_from_host
+
+        asyncio.run(_create_status_config_and_close(
+            Database(status_db), reconcile_kaggle_run_failure_from_host,
+            run_id=run_id, message='Static-site status input failed before notebook submission',
+        ))
+        raise
     return status_dataset
 
 

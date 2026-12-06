@@ -65,3 +65,36 @@ def test_reconciliation_error_escapes_before_unavailable_cleanup(tmp_path, monke
             expected_dataset_ref='owner/exact', status_db=path, run_id='old-run'),
             client, 'owner/kernel')
     assert closed == [path]
+
+
+@pytest.mark.parametrize('failure_at', ['create', 'ready'])
+def test_status_input_failure_is_terminal_before_notebook_push(tmp_path, monkeypatch, failure_at):
+    import sqlite3
+    import kaggle_status
+
+    path = str(tmp_path / 'status.sqlite')
+
+    async def seed():
+        db = Database(path)
+        await db.init()
+        await db.close()
+
+    asyncio.run(seed())
+
+    def fail(*args, **kwargs):
+        raise PermissionError('fixture GetDatasetStatus 403')
+
+    monkeypatch.setattr(kaggle_status, 'create_kaggle_status_dataset',
+                        fail if failure_at == 'create' else lambda *a, **k: 'owner/status')
+    if failure_at == 'ready':
+        monkeypatch.setattr(runner, 'wait_dataset_ready', fail)
+    args = SimpleNamespace(status_db=path, status_callback_url='https://example.test/internal/kaggle/run-event', run_id='not-submitted')
+    with pytest.raises(PermissionError, match='fixture GetDatasetStatus'):
+        runner.create_status_dataset_if_configured(
+            args, object(), env_user='owner', build_id='production-fixture',
+            kernel_ref='owner/kernel', dataset_ref='owner/exact')
+    with sqlite3.connect(path) as con:
+        status, terminal = con.execute(
+            "SELECT status, terminal_at FROM kaggle_run_ledger WHERE run_id='not-submitted'").fetchone()
+    assert status == 'failed'
+    assert terminal

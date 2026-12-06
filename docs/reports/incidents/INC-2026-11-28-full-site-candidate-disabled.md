@@ -32,3 +32,33 @@ After preserving the marker, all three pass; the four existing build/vector/
 handoff suites pass 121 tests. No new state, queue, retry or publisher is added.
 Production deployment, ordinary-cycle progress, full HTML and public-site
 acceptance remain open; these tests do not prove restoration of the website.
+
+
+## 6 December: terminal-owner recovery and pre-submit Dataset failures
+
+PR1162 and image pin1163 were merged and deployed as96a3c3a9e. Exact source
+verification covered4642 files;117 isolated-image tests passed. Existing home
+hold, mounts, environment, DB and Kotopogoda were preserved. Ready/DB/six tasks
+are healthy; quick_check is ok and11472 events remain. The ordinary vector
+projection then completed624 events/1248 embeddings with no gaps at09:18UTC.
+Public Today/Search still return404; website acceptance is open.
+
+The follow-up acquired the normal claim, then failed before useful notebook
+execution. A safe fixed-category projection identifies HTTP403 from Kaggle
+GetDatasetStatus. Detailed callback/candidate output was not read. Installed
+Kaggle2.2.5 can return an error response from Dataset create/version without
+raising; our wrapper discarded it and logged success. A fixture reproduced
+this false acknowledgment. Checking the existing error field now routes it to
+the existing exception handling, including the slug-conflict/version path.
+This defect is proven; the provider's actual reason for the403 is not yet
+established and is not claimed fixed by source alone.
+
+Status-input preparation also created a run ledger before submission, then
+left it created when preparation raised. The existing host-failure transaction
+now closes that exact run in the preparation exception path, before any
+notebook push is possible. Queued/live/unknown submitted runs retain normal
+adoption. No new state, timer, retry or manual reset is introduced.
+Two baseline regressions fail on false success and retained created status;
+all115 affected checks pass in14.35seconds. Local evidence is independent of
+provider acceptance. The next governed release still needs ordinary successful
+input preparation, one real Kaggle run and full public acceptance.
