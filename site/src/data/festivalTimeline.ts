@@ -2,6 +2,8 @@ export type FestivalTimelineStatus = 'announced' | 'program-pending' | 'date-pen
 export type FestivalTimelineMediaMode = 'visual' | 'document' | 'unknown';
 
 export interface FestivalTimelineItem {
+  startDate?: string | null;
+  endDate?: string | null;
   slug: string;
   title: string;
   dateLabel: string;

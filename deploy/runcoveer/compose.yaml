@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:static-dataset-response-20261206
+    image: runcoveer/events:whole-islands-production-20261206
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production
@@ -8,7 +8,8 @@ services:
       GUIDE_VISUAL_DIGEST_VK_MENTIONS: "1"
       GUIDE_DIGEST_SOL_SOCKET: /data/guide-sol/writer.sock
       STATIC_SITE_BUILD_PROFILE: "production-candidate"
-      ENABLE_STATIC_SITE_ROOT_PROMOTION: "0"
+      ENABLE_STATIC_SITE_ROOT_PROMOTION: "1"
+      STATIC_SITE_PUBLIC_LIVE_SEARCH_URL: "https://events.78.111.90.203.sslip.io/api/live-search"
       STATIC_SITE_GEMMA_RELATED_VERIFY: "1"
       ENABLE_GUIDE_VISUAL_DIGEST_MAX: "1"
       GUIDE_VIBEPUBLISH_URL: "https://mcp-vibepublish.kenigevents.ru"

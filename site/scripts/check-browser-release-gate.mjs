@@ -758,7 +758,7 @@ async function assertColdAndPointerKeyboard(page, origin, route, { expectMultipl
       event.stopImmediatePropagation();
     }, { capture:true });
   });
-  const headerPointer = await clickInertWithin(page, '.site-header', 'site header');
+  const headerPointer = await clickInertWithin(page, '.site-nav', 'site navigation island');
   await page.evaluate(() => document.activeElement?.blur());
   await dispatchPhysicalKey(page, 'KeyL', 'д');
   invariant(await page.evaluate(() => window.__releaseGateNegativeLikes) === 0, 'header provenance leaked current-event KeyL ownership');
@@ -921,8 +921,10 @@ async function assertRecoveredOwnerPages(page, origin, basePath, artifactDir) {
     await open('/');
     const nav = page.locator('[data-home-quick-nav]');
     invariant(await nav.count() === 1, 'Home must have one navigation island');
-    const hrefs = await nav.locator('a').evaluateAll((links) => links.map((link) => link.href));
-    invariant(hrefs.length >= 8, 'Home navigation misses accepted route families');
+    const hrefs = await page.locator('[data-home-quick-nav] a, .site-nav a').evaluateAll((links) => [...new Set(links.map((link) => link.href))]);
+    for (const path of ['/segodnya/', '/zavtra/', '/vyhodnye/', '/vystavki/', '/festivali/', '/populyarnoe/', '/kluby-po-interesam/']) {
+      invariant(hrefs.some((href) => new URL(href).pathname === route(path)), 'Home navigation misses route: ' + path);
+    }
     if (width === 1440) {
       for (const href of hrefs) {
         invariant(href.startsWith(origin + '/'), 'Home link is not local to the checked release');
@@ -931,14 +933,14 @@ async function assertRecoveredOwnerPages(page, origin, basePath, artifactDir) {
       }
     }
     await page.evaluate(() => {
-      const anchor = document.querySelector('[data-home-nav-anchor]');
+      const anchor = document.querySelector('[data-home-nav-origin]');
       window.scrollTo(0, scrollY + anchor.getBoundingClientRect().top + 40);
     });
     if (width >= 760) {
-      await page.waitForFunction(() => document.querySelector('[data-home-quick-nav]')?.classList.contains('is-docked'));
+      await page.waitForFunction(() => document.body.dataset.homeNavDocked === 'true');
     }
     const home = await nav.evaluate((node) => ({
-      docked: node.classList.contains('is-docked'),
+      docked: document.body.dataset.homeNavDocked === 'true',
       overflow: document.documentElement.scrollWidth - innerWidth,
       clippedLinks: [...node.querySelectorAll('a')].filter((link) => {
         const rect = link.getBoundingClientRect();
@@ -950,34 +952,28 @@ async function assertRecoveredOwnerPages(page, origin, basePath, artifactDir) {
     invariant(home.overflow <= 1 && home.clippedLinks === 0, 'Home navigation overflow at ' + width);
     invariant(home.docked === (width >= 760), 'Home dock state at ' + width);
     invariant(home.mosaics >= home.eligibleScenes, 'eligible HeroTalk media lacks mosaic');
-    await page.evaluate(() => localStorage.removeItem('ke_personalization_profile'));
+    const profileKey = 'kenigevents.focus-personalization.prototype.v1';
+    await page.evaluate((key) => localStorage.removeItem(key), profileKey);
     await open('/dlya-menya/');
-    const section = page.locator('[data-personal-feed-section][data-listing-context="for-me"]');
-    invariant(await section.count() === 1 && await section.isVisible(), 'For Me feed must be public and visible');
-    await page.waitForFunction(() => document.querySelector('[data-personal-feed-section][data-listing-context="for-me"]')?.dataset.personalFeedReady === 'true');
-    const feed = await section.evaluate((node) => ({
-      cards: node.querySelectorAll('[data-personal-feed-slot] > [data-event-card]').length,
-      profile: Boolean(localStorage.getItem('ke_personalization_profile')),
-      overflow: document.documentElement.scrollWidth - innerWidth,
-      mode: node.dataset.personalFeedMode,
-    }));
-    invariant(feed.cards > 0 && feed.cards <= (width >= 1024 ? 12 : 6), 'For Me first chunk at ' + width);
-    invariant(!feed.profile && feed.overflow <= 1, 'For Me cold start contract at ' + width);
+    const consent = page.locator('[data-focus-consent]');
+    invariant(await consent.isVisible(), 'For Me requires explicit local-profile consent');
+    invariant(await page.locator('[data-focus-workspace]').isHidden(), 'For Me workspace before consent');
+    invariant(await page.evaluate((key) => localStorage.getItem(key) === null, profileKey), 'For Me profile before explicit consent');
+    const feed = { overflow:await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) };
+    invariant(feed.overflow <= 1, 'For Me overflow at ' + width);
+    await page.locator('[data-focus-consent-check]').check();
+    await page.locator('[data-focus-consent-accept]').click();
+    await page.locator('[data-focus-workspace]').waitFor({state:'visible'});
+    invariant(await page.evaluate((key) => localStorage.getItem(key) !== null, profileKey), 'For Me explicit consent did not save profile');
     if (artifactDir) await page.screenshot({path:join(artifactDir, 'owner-for-me-' + width + '.png'),animations:'disabled'});
-    if (width === 1440) {
-      await section.locator('[data-feedback-action=like]').first().click();
-      const consent = page.locator('[data-personalization-consent].is-visible');
-      await consent.waitFor();
-      invariant(await page.evaluate(() => localStorage.getItem('ke_personalization_profile') === null), 'For Me profile before explicit consent');
-      await consent.locator('[data-personalization-consent-dismiss]').click();
-      invariant(await consent.count() === 0, 'For Me consent dismissal');
-      invariant(await page.evaluate(() => localStorage.getItem('ke_personalization_profile') === null), 'For Me profile created on dismissal');
-    }
+    await page.locator('[data-focus-reset]').click();
+    invariant(await page.evaluate((key) => localStorage.getItem(key) === null, profileKey), 'For Me reset retained local profile');
+    invariant(await consent.isVisible(), 'For Me reset did not restore consent');
     reports.push({width,home,feed});
   }
   await page.setViewportSize({width:1536,height:864});
   await open('/segodnya/');
-  invariant(await page.locator('[data-listing-rail-date-context]').count() === 0, 'Today must not duplicate date context');
+  invariant(await page.locator('[data-listing-rail-date-context]').count() === 1, 'Today must retain restored island date context');
   await open('/zavtra/');
   invariant(await page.locator('[data-listing-rail-date-context]').count() === 1, 'Tomorrow must retain date context');
   return reports;

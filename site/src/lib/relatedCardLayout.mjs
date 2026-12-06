@@ -1,4 +1,4 @@
-import { resolveEventImageCrop } from './imageCrop.mjs';
+import { resolveEventImageCrop, solveProtectedCrop } from './imageCrop.mjs';
 import listingMediaOverrides from '../data/listingMediaOverrides.json' with { type:'json' };
 
 // CSS aspect ratios are width / height. The compact default is therefore the
@@ -56,6 +56,31 @@ function normalizedObjectPosition(value) {
   return /^[a-z0-9.%\s-]+$/iu.test(raw) ? raw : '';
 }
 
+function validNormalizedBox(box) {
+  if (!box || typeof box !== 'object') return false;
+  const [x, y, width, height] = [box.x, box.y, box.w, box.h].map(Number);
+  return [x, y, width, height].every(Number.isFinite)
+    && x >= 0 && y >= 0 && width > 0 && height > 0
+    && x + width <= 1.000001 && y + height <= 1.000001;
+}
+
+function currentClassifiedGeometry(asset) {
+  return asset?.geometry_status === 'classified'
+    && asset?.geometry_coordinate_space === 'normalized_0_1'
+    && typeof asset?.current_pixel_sha256 === 'string'
+    && asset.current_pixel_sha256.length > 0
+    && asset.current_pixel_sha256 === asset.geometry_pixel_sha256;
+}
+
+function currentProtectedBoxes(asset) {
+  if (!currentClassifiedGeometry(asset)) return [];
+  return [
+    ...(Array.isArray(asset?.ocr_boxes) ? asset.ocr_boxes : []),
+    ...(Array.isArray(asset?.face_boxes) ? asset.face_boxes : []),
+    asset?.valuable_region,
+  ].filter(validNormalizedBox);
+}
+
 function applyReviewedMediaOverride(asset) {
   if (!asset?.src) return asset;
   const reviewed = REVIEWED_MEDIA_OVERRIDES.find((entry) => (
@@ -104,6 +129,7 @@ export function relatedCardPrimaryImageAsset(item) {
     geometry_pixel_sha256: display?.geometry_pixel_sha256 || candidate?.geometry_pixel_sha256 || item?.geometry_pixel_sha256,
     geometry_status: display?.geometry_status || candidate?.geometry_status || item?.geometry_status,
     geometry_coordinate_space: display?.geometry_coordinate_space || candidate?.geometry_coordinate_space || item?.geometry_coordinate_space,
+    ocr_boxes: display?.ocr_boxes || candidate?.ocr_boxes || item?.ocr_boxes,
     face_boxes: display?.face_boxes || candidate?.face_boxes || item?.face_boxes,
     valuable_region: display?.valuable_region || candidate?.valuable_region || item?.valuable_region,
   });
@@ -124,8 +150,13 @@ function visualFallbackObjectPosition(item) {
   const focal = display?.focal_point || candidate?.focal_point || item?.focal_point || asset?.focal_point || {};
   const x = Number(focal?.x ?? display?.focal_x ?? candidate?.focal_x ?? item?.focal_x);
   const y = Number(focal?.y ?? display?.focal_y ?? candidate?.focal_y ?? item?.focal_y);
-  const safeX = Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : .5;
-  const safeY = Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : .5;
+  const boxes = currentProtectedBoxes(asset);
+  const boxCenter = boxes.length ? {
+    x:(Math.min(...boxes.map((box) => Number(box.x))) + Math.max(...boxes.map((box) => Number(box.x) + Number(box.w)))) / 2,
+    y:(Math.min(...boxes.map((box) => Number(box.y))) + Math.max(...boxes.map((box) => Number(box.y) + Number(box.h)))) / 2,
+  } : null;
+  const safeX = Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : boxCenter?.x ?? .5;
+  const safeY = Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : boxCenter?.y ?? .5;
   return `${Math.round(safeX * 100)}% ${Math.round(safeY * 100)}%`;
 }
 
@@ -149,6 +180,7 @@ export function relatedCardMediaGeometry(item) {
     imageTextMode,
     semanticStatus,
     documentMedia,
+    resourcePresent:Boolean(asset?.src),
     dimensionsKnown,
     ratio: finiteRatio(dimensionsKnown ? width / height : 0, documentMedia ? VERY_TALL_DOCUMENT_RATIO : PREFERRED_VISUAL_RATIO),
   };
@@ -158,19 +190,66 @@ function cropFraction(sourceRatio, targetRatio) {
   return Math.max(0, 1 - Math.min(sourceRatio / targetRatio, targetRatio / sourceRatio));
 }
 
+function verifiedDocumentTextCrop(asset, targetAspect, { verticalOnly = true } = {}) {
+  const sourceAspect = finiteRatio(Number(asset?.width) / Number(asset?.height), 0);
+  // The owner-approved scarcity exception is vertical only: the target may be
+  // wider than the source (trim top/bottom), never narrower (trim the sides).
+  if (!(sourceAspect > 0) || (verticalOnly && targetAspect + EPSILON < sourceAspect)) return null;
+  if (asset?.image_text_mode !== 'ocr_text' || asset?.safe_crop !== true || !currentClassifiedGeometry(asset)) return null;
+  if (!Array.isArray(asset?.ocr_boxes) || asset.ocr_boxes.length === 0) return null;
+  const crop = solveProtectedCrop({
+    sourceWidth:asset.width,
+    sourceHeight:asset.height,
+    targetAspect,
+    boxes:asset.ocr_boxes,
+  });
+  return crop.fit === 'cover' ? crop : null;
+}
+
+export function relatedCardCropProofPayload(asset) {
+  if (!asset || typeof asset !== 'object') return {};
+  const proof = {};
+  for (const key of [
+    'safe_crop',
+    'current_pixel_sha256',
+    'geometry_pixel_sha256',
+    'geometry_status',
+    'geometry_coordinate_space',
+    'ocr_boxes',
+  ]) {
+    if (asset[key] !== undefined) proof[key] = asset[key];
+  }
+  return proof;
+}
+
+export function relatedCardMediaFrameBinding(decision) {
+  const fit = decision?.fit === 'cover' ? 'cover' : 'contain';
+  const mediaTreatment = String(decision?.mediaTreatment || 'document-contain');
+  const requestedPosition = normalizedObjectPosition(decision?.objectPosition);
+  return {
+    fit,
+    objectPosition:fit === 'cover' && requestedPosition ? requestedPosition : '50% 50%',
+    cropPermission:fit === 'contain'
+      ? 'forbidden'
+      : mediaTreatment.startsWith('document-') ? 'reviewed-bounded' : 'allowed',
+  };
+}
+
 /**
  * Final compact-card treatment. Classified visual media fills its shell.
- * Classified OCR/document assets may use cover only inside the 20% crop
- * budget; unclassified/error media remains whole because there is no positive
- * crop evidence. packRelatedCardRows guarantees the bounded-cover precondition.
+ * A crop-area limit is not evidence that OCR text survives the crop.
+ * Document media remains whole unless current source-bound OCR boxes prove a
+ * vertical crop; an exact-ratio cover is uncropped and is still allowed.
+ * Row grouping never overrides the ordinary fail-closed treatment.
  */
 export function resolveRelatedCardMediaTreatment(item, targetAspect, geometry = relatedCardMediaGeometry(item)) {
   const mediaRatio = finiteRatio(geometry?.ratio, geometry?.documentMedia ? VERY_TALL_DOCUMENT_RATIO : PREFERRED_VISUAL_RATIO);
-  const potentialCoverCrop = cropFraction(mediaRatio, targetAspect);
+  const normalizedTargetAspect = finiteRatio(targetAspect, mediaRatio);
+  const potentialCoverCrop = cropFraction(mediaRatio, normalizedTargetAspect);
   if (geometry?.documentMedia) {
     // Unknown classification and explicit classifier errors have no positive
     // crop evidence. Even known pixel dimensions cannot turn them into the
-    // bounded-cover OCR exception: they remain whole on every EventCard.
+    // bounded-cover OCR exception during strict grouping.
     if (geometry?.imageTextMode === 'unknown' || geometry?.semanticStatus === 'error') {
       return {
         mediaKind:'document',
@@ -197,17 +276,55 @@ export function resolveRelatedCardMediaTreatment(item, targetAspect, geometry = 
         coverCrop:null,
       };
     }
+    if (potentialCoverCrop > MAX_DOCUMENT_CROP + EPSILON) {
+      return {
+        mediaKind:'document',
+        mediaTreatment:'document-contain',
+        fit:'contain',
+        objectPosition:'50% 50%',
+        cropReason:'document_crop_budget_exceeded',
+        potentialCoverCrop,
+        coverCrop:0,
+      };
+    }
+    if (potentialCoverCrop > EPSILON) {
+      const protectedCrop = verifiedDocumentTextCrop(geometry?.asset, normalizedTargetAspect);
+      if (protectedCrop) {
+        return {
+          mediaKind:'document',
+          mediaTreatment:'document-protected-cover',
+          fit:'cover',
+          objectPosition:protectedCrop.objectPosition,
+          cropReason:'protected_text_regions_fit',
+          potentialCoverCrop,
+          coverCrop:potentialCoverCrop,
+          cropWindow:protectedCrop.cropWindow,
+        };
+      }
+      // image_text_mode alone classifies the asset; it does not locate its
+      // text. Strict grouping accepts a crop only with current OCR boxes; the
+      // later final fallback carries a separate unverified-text classification.
+      return {
+        mediaKind:'document',
+        mediaTreatment:'document-contain',
+        fit:'contain',
+        objectPosition:'50% 50%',
+        cropReason:'document_text_crop_unproven',
+        potentialCoverCrop,
+        coverCrop:0,
+      };
+    }
     return {
       mediaKind:'document',
       mediaTreatment:'document-safe-cover',
       fit:'cover',
       objectPosition:'50% 50%',
-      cropReason:potentialCoverCrop <= EPSILON ? 'document_uncropped' : 'document_bounded_cover',
+      cropReason:'document_uncropped',
       potentialCoverCrop,
-      coverCrop:potentialCoverCrop,
+      coverCrop:0,
     };
   }
-  const crop = resolveEventImageCrop(geometry?.asset || relatedCardPrimaryImageAsset(item), targetAspect);
+  const crop = resolveEventImageCrop(geometry?.asset || relatedCardPrimaryImageAsset(item), normalizedTargetAspect);
   const objectPosition = crop.fit === 'cover'
     ? (crop.objectPosition || visualFallbackObjectPosition(item))
     : visualFallbackObjectPosition(item);
@@ -269,28 +386,66 @@ export function resolveMobileEventCardMedia(item, options = {}) {
   };
 }
 
-function documentTargetInterval(entry) {
-  // Ordinary OCR posters stay uncropped. Only an unusually tall document may
-  // spend up to the explicit 20% area budget to keep its whole row compact.
-  if (entry.ratio >= VERY_TALL_DOCUMENT_RATIO - EPSILON) return [entry.ratio, entry.ratio];
-  return [entry.ratio, entry.ratio / (1 - MAX_DOCUMENT_CROP)];
+function entryResourcePresent(entry) {
+  return entry?.resourcePresent !== false && Boolean(entry?.asset?.src ?? true);
 }
 
-function rowTarget(row) {
-  const documents = row.filter(({ documentMedia }) => documentMedia);
-  if (documents.length) {
-    const intervals = documents.map(documentTargetInterval);
-    const lower = Math.max(...intervals.map(([value]) => value));
-    const upper = Math.min(...intervals.map(([, value]) => value));
-    if (lower > upper + EPSILON) return null;
-    return {
-      targetRatio:upper,
-      rowMode:documents.some(({ ratio }) => ratio < VERY_TALL_DOCUMENT_RATIO - EPSILON)
-        ? 'document-led-bounded-cover'
-        : 'document-led-uncropped',
-    };
+function entryIdentifier(entry) {
+  const item = entry?.item || {};
+  const candidate = item?.candidate || item;
+  return String(candidate?.id ?? candidate?.event_id ?? item?.id ?? item?.event_id ?? entry?.originalIndex ?? 'unknown');
+}
+
+function entryDimensions(entry) {
+  const width = Number(entry?.asset?.width || 0);
+  const height = Number(entry?.asset?.height || 0);
+  return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+    ? `${width}x${height}`
+    : 'unknown';
+}
+
+function ratioLabel(entry) {
+  return `${entryIdentifier(entry)}@${entryDimensions(entry)}=${finiteRatio(entry?.ratio, 0).toFixed(8)}`;
+}
+
+function rowFramingConflict(row) {
+  const documents = row.filter((entry) => entry.documentMedia && entryResourcePresent(entry));
+  const unknown = documents.find((entry) => entry.dimensionsKnown === false);
+  if (unknown) return `document-natural-ratio-unknown:${entryIdentifier(unknown)}@${entryDimensions(unknown)}`;
+  for (let left = 0; left < documents.length; left += 1) {
+    for (let right = left + 1; right < documents.length; right += 1) {
+      if (Math.abs(documents[left].ratio - documents[right].ratio) > EPSILON) {
+        return `document-natural-ratio-mismatch:${ratioLabel(documents[left])}|${ratioLabel(documents[right])}`;
+      }
+    }
   }
-  return {
+  return 'natural-frame-partition-unavailable';
+}
+
+function decisionPaintedFields(entry, targetRatio, decision) {
+  if (!entryResourcePresent(entry)) return null;
+  if (decision?.fit === 'cover') return false;
+  if (entry?.dimensionsKnown === false) return null;
+  return cropFraction(finiteRatio(entry?.ratio, targetRatio), targetRatio) > EPSILON;
+}
+
+function rowTargets(row) {
+  const documents = row.filter((entry) => entry.documentMedia && entryResourcePresent(entry));
+  if (documents.length) {
+    // Natural ratios remain the only candidates unless every changed document
+    // proves a bounded vertical cover with current OCR boxes. The widest
+    // natural ratio is therefore the only possible crop target; narrower
+    // targets would trim the sides and are rejected by the shared resolver.
+    if (documents.some((entry) => entry.dimensionsKnown === false)) return [];
+    const ratios = documents.map((entry) => entry.ratio);
+    return [...new Set(ratios)].map((targetRatio) => ({
+      targetRatio,
+      rowMode:documents.every((entry) => Math.abs(entry.ratio - targetRatio) <= EPSILON)
+        ? 'document-led-natural'
+        : 'document-led-protected-crop',
+    }));
+  }
+  return [{
     // A photo-only recommendation row has no semantic neighbour that needs to
     // dictate its height. Use the canonical compact 5:4 frame rather than
     // deriving an ever-wider row from source geometry; every image still fills
@@ -298,33 +453,43 @@ function rowTarget(row) {
     // cards between rows.
     targetRatio:PREFERRED_VISUAL_RATIO,
     rowMode:'visual-compact-5x4',
-  };
+  }];
 }
 
 function rowPlan(row, mediaTreatment) {
-  const target = rowTarget(row, mediaTreatment);
-  if (!target) return null;
-  const decisions = row.map((entry) => resolveRelatedCardMediaTreatment(entry.item, target.targetRatio, entry));
-  if (decisions.some((decision) => decision.mediaKind === 'document'
-    && Number.isFinite(decision.coverCrop)
-    && decision.coverCrop > MAX_DOCUMENT_CROP + EPSILON)) return null;
-  const visualCrop = decisions
-    .filter(({ mediaKind }) => mediaKind === 'visual')
-    .reduce((sum, decision) => sum + decision.coverCrop, 0);
-  return {
-    ...target,
-    decisions,
-    // Normalized full-card row height: shared media height plus row-local
-    // intrinsic chrome estimated from the same bounded copy tracks as CSS.
-    cost:estimatedChromeCost(row) + (1 / target.targetRatio),
-    visualCrop,
-  };
+  let best = null;
+  for (const target of rowTargets(row, mediaTreatment)) {
+    const decisions = row.map((entry) => resolveRelatedCardMediaTreatment(entry.item, target.targetRatio, entry));
+    const paintedFields = decisions.map((decision, index) => decisionPaintedFields(row[index], target.targetRatio, decision));
+    if (paintedFields.some((value) => value === true)) continue;
+    const visualCrop = decisions
+      .filter(({ mediaKind }) => mediaKind === 'visual')
+      .reduce((sum, decision) => sum + decision.coverCrop, 0);
+    const documentCrop = decisions
+      .filter(({ mediaKind }) => mediaKind === 'document')
+      .reduce((sum, decision) => sum + Number(decision.coverCrop || 0), 0);
+    const candidate = {
+      ...target,
+      decisions,
+      // Normalized full-card row height: shared media height plus row-local
+      // intrinsic chrome estimated from the same bounded copy tracks as CSS.
+      cost:estimatedChromeCost(row) + (1 / target.targetRatio),
+      visualCrop,
+      documentCrop,
+      framingStatus:'satisfied',
+      framingConflict:null,
+      paintedFields,
+    };
+    if (!best || candidate.documentCrop < best.documentCrop - EPSILON
+      || (Math.abs(candidate.documentCrop - best.documentCrop) <= EPSILON && candidate.cost < best.cost)) best = candidate;
+  }
+  return best;
 }
 
 function comparePlans(left, right) {
   if (!right) return -1;
-  const scoreLeft = [left.cost, left.rows, left.visualCrop, left.displacement];
-  const scoreRight = [right.cost, right.rows, right.visualCrop, right.displacement];
+  const scoreLeft = [Number(left.documentCrop || 0), left.cost, left.rows, left.visualCrop, left.displacement];
+  const scoreRight = [Number(right.documentCrop || 0), right.cost, right.rows, right.visualCrop, right.displacement];
   for (let index = 0; index < scoreLeft.length; index += 1) {
     if (Math.abs(scoreLeft[index] - scoreRight[index]) > EPSILON) return scoreLeft[index] - scoreRight[index];
   }
@@ -366,8 +531,18 @@ function combinations(mask, exactSize) {
   return result;
 }
 
-function optimizeRows(selected, rowSize, mediaTreatment) {
+function optimizeRows(selected, rowSize, mediaTreatment, preserveOrder = false) {
   if (!selected.length) return [];
+  if (preserveOrder) {
+    const rows = [];
+    for (let offset = 0; offset < selected.length; offset += rowSize) {
+      const entries = selected.slice(offset, offset + rowSize);
+      const plan = rowPlan(entries, mediaTreatment);
+      if (!plan) return null;
+      rows.push({ entries, plan });
+    }
+    return rows;
+  }
   // Current recommendation surfaces cap at 10. Keep a deterministic fallback
   // rather than allowing a bitmask overflow if a future caller forgets limit.
   if (selected.length > 20) {
@@ -383,7 +558,7 @@ function optimizeRows(selected, rowSize, mediaTreatment) {
   const fullMask = (1 << selected.length) - 1;
   const memo = new Map();
   const solveFullRows = (mask) => {
-    if (!mask) return { cost:0, rows:0, visualCrop:0, displacement:0, signature:'', groups:[] };
+    if (!mask) return { documentCrop:0, cost:0, rows:0, visualCrop:0, displacement:0, signature:'', groups:[] };
     if (memo.has(mask)) return memo.get(mask);
     let anchor = 0;
     while (!(mask & (1 << anchor))) anchor += 1;
@@ -398,6 +573,7 @@ function optimizeRows(selected, rowSize, mediaTreatment) {
       const displacement = indexes.reduce((sum, value, index) => sum + Math.abs(value - (anchor + index)), 0);
       const signature = `${indexes.join('.')};${tail.signature}`;
       const candidate = {
+        documentCrop:Number(plan.documentCrop || 0) + Number(tail.documentCrop || 0),
         cost:plan.cost + tail.cost,
         rows:1 + tail.rows,
         visualCrop:plan.visualCrop + tail.visualCrop,
@@ -430,6 +606,7 @@ function optimizeRows(selected, rowSize, mediaTreatment) {
     const full = solveFullRows(fullMask & ~remainderMask);
     if (!full) continue;
     const candidate = {
+      documentCrop:Number(full.documentCrop || 0) + Number(remainderPlan.documentCrop || 0),
       cost:full.cost + remainderPlan.cost,
       rows:full.rows + 1,
       visualCrop:full.visualCrop + remainderPlan.visualCrop,
@@ -442,19 +619,51 @@ function optimizeRows(selected, rowSize, mediaTreatment) {
   return best?.groups || null;
 }
 
-function selectionCombinations(length, exactSize) {
-  const result = [];
-  const choose = (start, selected) => {
-    if (selected.length === exactSize) {
-      result.push(selected);
-      return;
+/**
+ * Layout may choose geometry, not remove admitted events. If no complete
+ * intrinsic/protected partition exists, keep the ranked prefix and balance
+ * each incompatible row's extreme ratios. Every loaded source covers that
+ * shared frame; unverified text risk and preferred-budget overflow stay visible
+ * as diagnostics rather than being hidden behind painted fields.
+ */
+function minimumCropFallbackRows(selected, rowSize, mediaTreatment) {
+  const rows = [];
+  for (let offset = 0; offset < selected.length; offset += rowSize) {
+    const entries = selected.slice(offset, offset + rowSize);
+    let plan = rowPlan(entries, mediaTreatment);
+    if (!plan) {
+      // Keep the remaining row while the ordinary media decision preserves
+      // unverified documents whole.
+      const naturalAnchor = entries.find((entry) => (
+        entry.documentMedia && entryResourcePresent(entry) && entry.dimensionsKnown !== false
+      ));
+      const knownRatios = entries.filter((entry) => entryResourcePresent(entry) && entry.documentMedia && entry.dimensionsKnown !== false).map((entry) => entry.ratio);
+      const targetRatio = knownRatios.length
+        ? Math.sqrt(Math.min(...knownRatios) * Math.max(...knownRatios))
+        : naturalAnchor?.ratio || PREFERRED_VISUAL_RATIO;
+      const decisions = entries.map((entry) => resolveRelatedCardMediaTreatment(
+        entry.item,
+        targetRatio,
+        entry,
+      ));
+      plan = {
+        targetRatio,
+        rowMode:'fallback-minimal-cover',
+        decisions,
+        cost:estimatedChromeCost(entries) + (1 / targetRatio),
+        visualCrop:decisions.filter(({ mediaKind }) => mediaKind === 'visual')
+          .reduce((sum, decision) => sum + decision.coverCrop, 0),
+        documentCrop:decisions.filter(({ mediaKind }) => mediaKind === 'document')
+          .reduce((sum, decision) => sum + Number(decision.coverCrop || 0), 0),
+        framingStatus:'satisfied',
+        framingConflict:null,
+        framingRisk:rowFramingConflict(entries),
+        paintedFields:decisions.map((decision, index) => decisionPaintedFields(entries[index], targetRatio, decision)),
+      };
     }
-    for (let index = start; index < length; index += 1) {
-      choose(index + 1, [...selected, index]);
-    }
-  };
-  choose(0, []);
-  return result;
+    rows.push({ entries, plan });
+  }
+  return rows;
 }
 
 function materializeRow(row, rowIndex, presentation) {
@@ -466,9 +675,14 @@ function materializeRow(row, rowIndex, presentation) {
       rowRatio:plan.targetRatio,
       rowIndex,
       rowColumn:index,
+      sourceIndex:sourceEntries[index].originalIndex,
       rowMode:plan.rowMode,
       presentation,
       ...plan.decisions[index],
+      framingStatus:plan.framingStatus,
+      framingConflict:plan.framingConflict,
+      framingRisk:plan.framingRisk || null,
+      paintedFields:plan.paintedFields[index],
       rowWorstCrop:0,
       rowCost:plan.cost,
     },
@@ -483,53 +697,205 @@ function materializeRow(row, rowIndex, presentation) {
   return entries;
 }
 
+function removeSelectedEntries(entries, selected) {
+  const removed = new Set(selected);
+  return entries.filter((entry) => !removed.has(entry));
+}
+
+function bestFeasibleCombination(entries, size, mediaTreatment) {
+  if (size <= 0 || entries.length < size) return null;
+  let best = null;
+  for (const indexes of combinations((1 << Math.min(entries.length, 30)) - 1, size)) {
+    const selected = indexes.map((index) => entries[index]);
+    const plan = rowPlan(selected, mediaTreatment);
+    if (!plan) continue;
+    const signature = selected.map((entry) => entry.originalIndex).join('.');
+    const candidate = {
+      entries:selected,
+      plan,
+      documentCrop:Number(plan.documentCrop || 0),
+      sourceSum:selected.reduce((sum, entry) => sum + entry.originalIndex, 0),
+      signature,
+    };
+    if (!best
+      || candidate.documentCrop < best.documentCrop - EPSILON
+      || (Math.abs(candidate.documentCrop - best.documentCrop) <= EPSILON && candidate.sourceSum < best.sourceSum)
+      || (Math.abs(candidate.documentCrop - best.documentCrop) <= EPSILON && candidate.sourceSum === best.sourceSum
+        && candidate.signature.localeCompare(best.signature) < 0)) best = candidate;
+  }
+  return best;
+}
+
+// Flexible media are scarce layout resources, not prizes for early source IDs.
+// Reassign singleton document rows only when it improves the remaining whole-
+// image rows. This preserves the number of accepted rows and every crop rule.
+function refineFlexibleAllocation(rows, residue, rowSize, mediaTreatment) {
+  const ordered = (entries) => [...entries].sort((a, b) => a.ratio - b.ratio || a.originalIndex - b.originalIndex);
+  const score = (entries) => {
+    const gaps = minimumCropFallbackRows(ordered(entries), rowSize, mediaTreatment).flatMap(({ entries, plan }) =>
+      entries.filter((entry) => entryResourcePresent(entry) && entry.dimensionsKnown !== false)
+        .map((entry) => cropFraction(entry.ratio, plan.targetRatio)));
+    return [Math.max(0, ...gaps), gaps.reduce((sum, gap) => sum + gap, 0)];
+  };
+  const better = (a, b) => a[0] < b[0] - EPSILON
+    || (Math.abs(a[0] - b[0]) <= EPSILON && a[1] < b[1] - EPSILON);
+  let examined = 0;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const baseline = score(residue);
+    let best = null;
+    for (const row of rows) {
+      const documents = row.entries.filter((entry) => entryResourcePresent(entry) && entry.documentMedia);
+      if (documents.length !== 1) continue;
+      const old = documents[0];
+      for (let index = 0; index < residue.length && examined < 1000; index += 1) {
+        const replacement = residue[index];
+        if (!replacement.documentMedia || !entryResourcePresent(replacement) || replacement.dimensionsKnown === false) continue;
+        examined += 1;
+        const entries = row.entries.map((entry) => entry === old ? replacement : entry)
+          .sort((a, b) => a.originalIndex - b.originalIndex);
+        const plan = rowPlan(entries, mediaTreatment);
+        if (!plan) continue;
+        const next = residue.map((entry, i) => i === index ? old : entry);
+        const candidateScore = score(next);
+        if (better(candidateScore, best?.score || baseline)) best = { row, entries, plan, next, score:candidateScore };
+      }
+    }
+    if (!best) break;
+    Object.assign(best.row, { entries:best.entries, plan:best.plan });
+    residue.splice(0, residue.length, ...best.next);
+  }
+}
+
+/**
+ * Plan one complete eligible pool before choosing the initially visible rows.
+ * Exact natural-ratio document buckets are exhausted first, visual media fill
+ * the cheapest bucket remainders, and only genuine residue reaches the
+ * explicit minimum-crop fallback tail. Every source item occurs exactly once.
+ */
+export function planRelatedCardRows(items, options = {}) {
+  const requestedRowSize = Number(options.rowSize ?? 3);
+  const rowSize = Math.max(1, Math.min(6, Math.floor(Number.isFinite(requestedRowSize) ? requestedRowSize : 3)));
+  const mediaTreatment = options.mediaTreatment || 'hybrid';
+  const presentation = options.presentation === 'flow' ? 'flow' : 'related-grid';
+  const geometry = options.geometry || relatedCardMediaGeometry;
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const selected = items.map((item, originalIndex) => ({ item, originalIndex, ...geometry(item) }));
+  const exactBuckets = new Map();
+  const flexible = [];
+  const unresolved = [];
+  for (const entry of selected) {
+    if (!entryResourcePresent(entry) || !entry.documentMedia) {
+      flexible.push(entry);
+      continue;
+    }
+    if (entry.dimensionsKnown === false) {
+      unresolved.push(entry);
+      continue;
+    }
+    const bucket = exactBuckets.get(entry.ratio) || [];
+    bucket.push(entry);
+    exactBuckets.set(entry.ratio, bucket);
+  }
+
+  const satisfiedRows = [];
+  const residues = [];
+  for (const bucket of exactBuckets.values()) {
+    bucket.sort((left, right) => left.originalIndex - right.originalIndex);
+    while (bucket.length >= rowSize) {
+      const entries = bucket.splice(0, rowSize);
+      satisfiedRows.push({ entries, plan:rowPlan(entries, mediaTreatment) });
+    }
+    if (bucket.length) residues.push(bucket);
+  }
+
+  // One visual fills two documents before two visuals fill one document. This
+  // maximizes the number of natural document cards admitted to satisfied rows;
+  // source index breaks ties without creating a second content rank.
+  residues.sort((left, right) => (rowSize - left.length) - (rowSize - right.length)
+    || left[0].originalIndex - right[0].originalIndex);
+  flexible.sort((left, right) => left.originalIndex - right.originalIndex);
+  for (const residue of residues) {
+    const needed = rowSize - residue.length;
+    if (needed <= flexible.length) {
+      const entries = [...residue, ...flexible.splice(0, needed)]
+        .sort((left, right) => left.originalIndex - right.originalIndex);
+      const plan = rowPlan(entries, mediaTreatment);
+      if (plan) {
+        satisfiedRows.push({ entries, plan });
+        continue;
+      }
+      flexible.push(...entries.filter((entry) => !residue.includes(entry)));
+      flexible.sort((left, right) => left.originalIndex - right.originalIndex);
+    }
+    unresolved.push(...residue);
+  }
+  while (flexible.length >= rowSize) {
+    const entries = flexible.splice(0, rowSize);
+    satisfiedRows.push({ entries, plan:rowPlan(entries, mediaTreatment) });
+  }
+  unresolved.push(...flexible);
+  unresolved.sort((left, right) => left.originalIndex - right.originalIndex);
+
+  // Reserve the sole ordinary final remainder when it can itself be framed,
+  // then search the small residue for any OCR-box-proven bounded crop rows.
+  const remainderSize = selected.length % rowSize;
+  let finalRow = null;
+  if (remainderSize && unresolved.length >= remainderSize) {
+    const found = bestFeasibleCombination(unresolved, remainderSize, mediaTreatment);
+    if (found) {
+      finalRow = { entries:found.entries, plan:found.plan };
+      unresolved.splice(0, unresolved.length, ...removeSelectedEntries(unresolved, found.entries));
+    }
+  }
+  while (unresolved.length >= rowSize && unresolved.length <= 30) {
+    const found = bestFeasibleCombination(unresolved, rowSize, mediaTreatment);
+    if (!found) break;
+    satisfiedRows.push({ entries:found.entries, plan:found.plan });
+    unresolved.splice(0, unresolved.length, ...removeSelectedEntries(unresolved, found.entries));
+  }
+
+  refineFlexibleAllocation(satisfiedRows, unresolved, rowSize, mediaTreatment);
+
+  satisfiedRows.sort((left, right) => Math.min(...left.entries.map((entry) => entry.originalIndex))
+    - Math.min(...right.entries.map((entry) => entry.originalIndex)));
+  // No strict natural/protected partition exists for the remaining rows.
+  // Cluster adjacent natural ratios before applying the honest minimum-crop
+  // fallback. Unknown geometry stays last and never acquires a numeric claim.
+  unresolved.sort((left, right) => {
+    const leftRatio = left.dimensionsKnown === false ? Number.POSITIVE_INFINITY : left.ratio;
+    const rightRatio = right.dimensionsKnown === false ? Number.POSITIVE_INFINITY : right.ratio;
+    return leftRatio - rightRatio || left.originalIndex - right.originalIndex;
+  });
+  const conflictRows = minimumCropFallbackRows(unresolved, rowSize, mediaTreatment);
+  const rows = [...satisfiedRows, ...conflictRows, ...(finalRow ? [finalRow] : [])];
+  return rows.flatMap((row, rowIndex) => materializeRow(row, rowIndex, presentation));
+}
+
 /**
  * Enumerate every feasible full-row grouping plus one optional final
  * remainder, then use bitmask dynamic programming to minimize the sum of
  * normalized full-card row heights.
- * Reordering is therefore intentional, deterministic and globally optimal for
- * the declared cost model rather than a greedy per-row guess.
+ * Reordering is intentional and deterministic within the feasible intrinsic
+ * partitions unless preserveOrder is requested. If none exists, balanced
+ * cover rows preserve the admitted prefix, minimize worst crop and publish
+ * unverified text risk without reintroducing painted fields.
  */
 export function packRelatedCardRows(items, options = {}) {
-  const limit = Math.max(0, Math.floor(Number(options.limit ?? items.length)));
-  const rowSize = Math.max(1, Math.min(6, Number(options.rowSize ?? 3)));
+  const requestedLimit = Number(options.limit ?? items.length);
+  const limit = Math.max(0, Math.floor(Number.isFinite(requestedLimit) ? requestedLimit : items.length));
+  const requestedRowSize = Number(options.rowSize ?? 3);
+  const rowSize = Math.max(1, Math.min(6, Math.floor(Number.isFinite(requestedRowSize) ? requestedRowSize : 3)));
   const mediaTreatment = options.mediaTreatment || 'hybrid';
   const presentation = options.presentation === 'flow' ? 'flow' : 'related-grid';
   const geometry = options.geometry || relatedCardMediaGeometry;
   const targetCount = Math.min(limit, items.length);
   if (!targetCount) return [];
-  // Usually the ranked prefix is feasible and takes the fast path. If its OCR
-  // ratios cannot share the required number of full rows, inspect only three
-  // lower-ranked alternates, preserve the largest possible card count, and
-  // choose the lowest rank-displacement set before comparing page height.
-  // This prevents the old workaround of emitting middle singleton/pair rows.
-  const pool = items.slice(0, Math.min(items.length, targetCount + 3))
+  // The caller owns eligibility and limit. Geometry optimization must preserve
+  // the admitted ranked prefix, including a mixed-document final remainder.
+  const selected = items.slice(0, targetCount)
     .map((item, originalIndex) => ({ item, originalIndex, ...geometry(item) }));
-  let selected = pool.slice(0, targetCount);
-  let rows = optimizeRows(selected, rowSize, mediaTreatment);
-  if (!rows) {
-    let winner = null;
-    for (let count = targetCount; count >= 1 && !winner; count -= 1) {
-      for (const indexes of selectionCombinations(pool.length, count)) {
-        const candidateSelection = indexes.map((index) => pool[index]);
-        const candidateRows = optimizeRows(candidateSelection, rowSize, mediaTreatment);
-        if (!candidateRows) continue;
-        const rankDisplacement = indexes.reduce((sum, index, rank) => sum + Math.max(0, index - rank), 0);
-        const cost = candidateRows.reduce((sum, row) => sum + row.plan.cost, 0);
-        const signature = indexes.join('.');
-        const candidate = { selected:candidateSelection, rows:candidateRows, rankDisplacement, cost, signature };
-        if (!winner
-          || rankDisplacement < winner.rankDisplacement
-          || (rankDisplacement === winner.rankDisplacement && cost < winner.cost - EPSILON)
-          || (rankDisplacement === winner.rankDisplacement && Math.abs(cost - winner.cost) <= EPSILON && signature < winner.signature)) {
-          winner = candidate;
-        }
-      }
-    }
-    if (!winner) return [];
-    selected = winner.selected;
-    rows = winner.rows;
-  }
+  const rows = optimizeRows(selected, rowSize, mediaTreatment, options.preserveOrder === true)
+    || minimumCropFallbackRows(selected, rowSize, mediaTreatment);
   return rows.flatMap((row, rowIndex) => materializeRow(row, rowIndex, presentation));
 }
 

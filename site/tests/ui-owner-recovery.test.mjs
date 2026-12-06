@@ -4,33 +4,21 @@ import { readFile } from 'node:fs/promises';
 
 const read = (file) => readFile(new URL('../' + file, import.meta.url), 'utf8');
 
-test('For Me opens the shared feed before account and participant tools', async () => {
+test('restored For Me retains account, explicit profile and participant tools', async () => {
   const page = await read('src/pages/dlya-menya/index.astro');
-  assert.match(page, /<PersonalFeedSlot context="for-me"\s*\/>/u);
-  assert.ok(page.indexOf('<PersonalFeedSlot context="for-me"') < page.indexOf('data-static-auth-login'));
-  assert.ok(page.indexOf('<InterestProfile') > page.indexOf('data-focus-personal-tools'));
-  assert.match(page, /data-reset-personalization/u);
+  assert.match(page, /data-static-auth-login/u);
+  assert.match(page, /<InterestProfile recommendations=/u);
+  assert.match(page, /data-focus-personal-tools hidden/u);
   assert.match(page, /noindex/u);
 });
 
-test('For Me starts with real EventCards and does not clear them on an unavailable manifest', async () => {
-  const [slot, layout] = await Promise.all([read('src/components/PersonalFeedSlot.astro'), read('src/layouts/EventLayout.astro')]);
-  assert.match(slot, /isForMe \? getPopularEvents\(12\) : \[\]/u);
-  assert.match(slot, /hidden=\{!isEventDetail && !isForMe\}/u);
-  assert.match(slot, /<EventCard event=\{event\} variant="split-actions" mobileFlowMedia/u);
-  assert.match(layout, /section\.dataset\.listingContext === 'for-me' && store\.rendered === 0 && personalFeedUsesDesktopRows\(\)/u);
-  assert.match(layout, /startPersonalFeedHydration\(section, \{ eager: section\.dataset\.listingContext === 'for-me' \}\)/u);
-  assert.match(layout, /else if \(!isForMe\) \{\s*section\.hidden = true;/u);
-  assert.match(layout, /const EVENT_DETAIL_CONTINUATION_LIMIT = 6/u);
-});
-
-test('Today leaves its desktop date context to the existing time rail, Tomorrow/date retain it', async () => {
-  assert.match(await read('src/components/listings/DateListingSurface.astro'), /dateContext=\{kind === 'today' \? undefined : \{ date: mobileDate, weekday: mobileWeekday \}\}/u);
+test('restored date listings retain date context for their shared island', async () => {
+  assert.match(await read('src/components/listings/DateListingSurface.astro'), /dateContext=\{\{ date: mobileDate, weekday: mobileWeekday \}\}/u);
 });
 
 test('single Home island wraps at intermediate widths without cloning the DOM', async () => {
   const nav = await read('src/components/HomeQuickNav.astro');
-  assert.match(nav, /display: flex;\s*flex-wrap: wrap;/u);
+  assert.match(nav, /display:\s*flex;\s*flex-wrap:\s*wrap;/u);
   assert.equal((nav.match(/<nav class="home-quick-nav"/gu) || []).length, 1);
 });
 
@@ -53,8 +41,13 @@ test('background share asset rejection is consumed without converting image-copy
   assert.match(source, /throw new Error\('png_invalid'\)/u);
 });
 
-test('approved exhibition deck and frame use the existing 8px radius token', async () => {
-  const source = await read('src/components/ExhibitionsPersonalSurface.astro');
-  assert.match(source, /\.ex-deck \{[^}]*border-radius:var\(--ke-radius-sm\)/u);
-  assert.match(source, /\.ex-deck__frame \{[^}]*border-radius:var\(--ke-radius-sm\)/u);
+test('restored Home retains mosaic HeroTalk and conversational Search', async () => {
+  const [home, hero, search] = await Promise.all([
+    read('src/pages/index.astro'), read('src/components/HomeHeroTalk.astro'),
+    read('src/pages/poisk/index.astro'),
+  ]);
+  assert.match(home, /<HomeHeroTalk/u);
+  assert.match(hero, /data-home-hero-mosaic/u);
+  assert.match(hero, /data-home-hero-tile/u);
+  assert.match(search, /<ConversationalEventSearch/u);
 });

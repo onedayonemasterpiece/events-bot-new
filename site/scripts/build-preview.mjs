@@ -77,6 +77,7 @@ const result = spawnSync(astroBin, ['build'], {
   shell: process.platform === 'win32',
 });
 if (result.status !== 0) {
+  console.error("Astro build process failed", { status:result.status, signal:result.signal, error:result.error?.code });
   process.exit(result.status || 1);
 }
 
