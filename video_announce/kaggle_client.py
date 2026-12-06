@@ -1011,7 +1011,7 @@ class KaggleClient:
         api = self._get_api()
         logger.info("kaggle: creating dataset from folder=%s", folder)
         try:
-            api.dataset_create_new(
+            response = api.dataset_create_new(
                 str(folder),
                 public=public,
                 quiet=quiet,
@@ -1023,6 +1023,8 @@ class KaggleClient:
                 "Kaggle dataset_create_new failed"
                 + _response_error_suffix(exc)
             ) from exc
+        if error := getattr(response, "error", None):
+            raise RuntimeError(f"Kaggle dataset_create_new failed: {error}")
         logger.info("kaggle: dataset created successfully from folder=%s", folder)
 
     def create_dataset_version(
@@ -1042,7 +1044,7 @@ class KaggleClient:
             version_notes,
         )
         try:
-            api.dataset_create_version(
+            response = api.dataset_create_version(
                 str(folder),
                 version_notes=version_notes,
                 quiet=quiet,
@@ -1055,6 +1057,8 @@ class KaggleClient:
                 "Kaggle dataset_create_version failed"
                 + _response_error_suffix(exc)
             ) from exc
+        if error := getattr(response, "error", None):
+            raise RuntimeError(f"Kaggle dataset_create_version failed: {error}")
         logger.info("kaggle: dataset version created successfully folder=%s", folder)
 
     def dataset_status(self, dataset: str) -> str:

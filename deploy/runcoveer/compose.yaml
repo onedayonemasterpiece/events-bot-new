@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:static-terminal-owner-20261206
+    image: runcoveer/events:static-dataset-response-20261206
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production
