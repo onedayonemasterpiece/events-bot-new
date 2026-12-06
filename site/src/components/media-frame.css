@@ -1,0 +1,197 @@
+/*
+ * Canonical MediaFrame v1 structural and fit owner.
+ *
+ * Callers retain semantic classification, crop selection, source dimensions,
+ * loading priority and interaction. Surface families retain their external
+ * inline size, ratio and radius. This file alone owns frame clipping plus the
+ * published fit and focal-position application inside that surface box.
+ */
+[data-media-frame][data-media-frame-contract="v1"] {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Only these two anatomies require the frame root to fill a sized parent.
+ * EventCard and mobile-listing-rail roots own their external block height. */
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-fill="true"]:is(
+  [data-media-frame-surface="listing-card"],
+  [data-media-frame-surface="media-rail"]
+) {
+  height: 100%;
+}
+
+/* EventMediaRail owns the external button radius, while MediaFrame remains the
+ * only node that clips the image/fallback inside that surface. */
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="media-rail"] {
+  border-radius: inherit;
+}
+
+[data-media-frame][data-media-frame-contract="v1"] > [data-media-frame-image] {
+  display: block;
+  max-width: 100%;
+  object-position: var(--media-frame-object-position, 50% 50%);
+}
+
+/* A normal EventCard document is intentionally not a fixed-height fill frame.
+ * It still must consume the complete card width with natural vertical height.
+ * Keeping this here lets A0 remove its duplicate route/layout image sizing. */
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="event-card"][data-media-frame-fit="contain"]:not([data-media-frame-fill="true"]) > [data-media-frame-image] {
+  width: 100%;
+  height: auto;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-fill="true"] > [data-media-frame-image],
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-fit="cover"] > [data-media-frame-image] {
+  width: 100%;
+  height: 100%;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-fit="cover"] > [data-media-frame-image] {
+  object-fit: cover;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-fit="contain"] > [data-media-frame-image] {
+  object-fit: contain;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-fill="true"] > [data-media-frame-fallback] {
+  width: 100%;
+  height: 100%;
+}
+
+/* EventMediaRail activates some thumbnail resources only after responsive
+ * layout. Its placeholder load is not success. A declared fallback or a
+ * broken activated resource must expose real fallback anatomy and must not
+ * leave a stale visual/cover image visible behind diagnostics. */
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="media-rail"] > [data-media-frame-fallback] {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="media-rail"][data-media-frame-kind="fallback"] > [data-media-frame-image],
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="media-rail"][data-media-frame-resource-state="broken"] > [data-media-frame-image] {
+  visibility: hidden;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="media-rail"][data-media-frame-kind="fallback"] > [data-media-frame-fallback],
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="media-rail"][data-media-frame-resource-state="broken"] > [data-media-frame-fallback] {
+  display: block;
+}
+
+/* A declared EventHero URL is only a pending resource. Network failure must
+ * fail closed inside the existing tinted hero surface without introducing a
+ * second image, interaction or route-owned framing implementation. */
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="event-hero"] > [data-media-frame-fallback] {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="event-hero"][data-media-frame-kind="fallback"] > [data-media-frame-image],
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="event-hero"][data-media-frame-resource-state="broken"] > [data-media-frame-image] {
+  visibility: hidden;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="event-hero"][data-media-frame-kind="fallback"] > [data-media-frame-fallback],
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="event-hero"][data-media-frame-resource-state="broken"] > [data-media-frame-fallback] {
+  display: block;
+}
+
+/* Exhibitions keep row geometry, deck paging and dialog interaction in their
+ * caller. The canonical frame owns effective clipping, fit, focal position and
+ * the published loading/fallback state for deck, gallery and medallion media. */
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-deck"] {
+  position: absolute;
+  border-radius: var(--media-frame-radius, 4px);
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-gallery"] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: var(--media-frame-radius, 0);
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-medallion"] {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-medallion"] [data-media-frame-image] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-position: var(--media-frame-object-position, 50% 50%);
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-medallion"][data-media-frame-fit="cover"] [data-media-frame-image] {
+  object-fit: cover;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-medallion"][data-media-frame-fit="contain"] [data-media-frame-image] {
+  object-fit: contain;
+}
+
+[data-media-frame][data-media-frame-contract="v1"]:is(
+  [data-media-frame-surface="exhibitions-deck"],
+  [data-media-frame-surface="exhibitions-gallery"],
+  [data-media-frame-surface="exhibitions-medallion"]
+) > :is([data-media-frame-placeholder], [data-media-frame-fallback]) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-media-frame][data-media-frame-contract="v1"]:is(
+  [data-media-frame-surface="exhibitions-deck"],
+  [data-media-frame-surface="exhibitions-gallery"],
+  [data-media-frame-surface="exhibitions-medallion"]
+) > [data-media-frame-fallback] {
+  display: none;
+}
+
+[data-media-frame][data-media-frame-contract="v1"]:is(
+  [data-media-frame-surface="exhibitions-deck"],
+  [data-media-frame-surface="exhibitions-gallery"]
+)[data-media-frame-resource-state="pending"] > [data-media-frame-placeholder] {
+  display: block;
+}
+
+[data-media-frame][data-media-frame-contract="v1"]:is(
+  [data-media-frame-surface="exhibitions-deck"],
+  [data-media-frame-surface="exhibitions-gallery"]
+):not([data-media-frame-resource-state="pending"]) > [data-media-frame-placeholder] {
+  display: none;
+}
+
+[data-media-frame][data-media-frame-contract="v1"]:is(
+  [data-media-frame-surface="exhibitions-deck"],
+  [data-media-frame-surface="exhibitions-gallery"]
+):is([data-media-frame-kind="fallback"], [data-media-frame-resource-state="broken"]) > [data-media-frame-image] {
+  visibility: hidden;
+}
+
+[data-media-frame][data-media-frame-contract="v1"][data-media-frame-surface="exhibitions-medallion"]:is(
+  [data-media-frame-kind="fallback"],
+  [data-media-frame-resource-state="broken"]
+) [data-media-frame-image] {
+  visibility: hidden;
+}
+
+[data-media-frame][data-media-frame-contract="v1"]:is(
+  [data-media-frame-surface="exhibitions-deck"],
+  [data-media-frame-surface="exhibitions-gallery"],
+  [data-media-frame-surface="exhibitions-medallion"]
+):is([data-media-frame-kind="fallback"], [data-media-frame-resource-state="broken"]) > [data-media-frame-fallback] {
+  display: grid;
+  place-items: center;
+}

@@ -1,5 +1,6 @@
 ---
 import EventCard from '../components/EventCard.astro';
+import '../components/media-frame.css';
 import Button from '../components/design-system/Button.astro';
 import FocusGroupLabPanel from '../components/FocusGroupLabPanel.astro';
 import SiteFooter from '../components/SiteFooter.astro';
@@ -4549,6 +4550,7 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
           shell.className = 'event-card__media-shell event-card__media-shell--dynamic';
 
           if (image instanceof HTMLImageElement) {
+            image.setAttribute('data-media-frame-image', '');
             for (const attribute of ['src', 'srcset', 'sizes', 'width', 'height', 'onload', 'onerror']) {
               image.removeAttribute(attribute);
             }
@@ -4557,6 +4559,7 @@ const drawerCurrent = headerCurrent || (mobileSection === 'search' ? 'search' : 
             image.style.removeProperty('object-position');
           }
           if (fallback instanceof HTMLElement) {
+            fallback.setAttribute('data-media-frame-fallback', '');
             fallback.hidden = true;
             fallback.setAttribute('aria-hidden', 'true');
           }

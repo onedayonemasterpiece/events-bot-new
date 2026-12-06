@@ -141,7 +141,7 @@ test('compact hero gives the regional festival calendar a clear SEO and GEO iden
   const layout = await readFile(new URL('../src/layouts/EventLayout.astro', import.meta.url), 'utf8');
 
   assert.match(page, /Фестивали Калининградской области 2026 — календарь/);
-  assert.match(page, /<h1 id="festival-title">Фестивали <em>Калининградской области<\/em><\/h1>/);
+  assert.match(page, /<h1 id="festival-title">Фестивали <em>Калинин(?:&shy;)?градской области<\/em><\/h1>/);
   assert.match(page, /Календарь фестивалей Калининграда и Калининградской области на 2026 год/);
   assert.match(page, /официальным сайтам и сообществам организаторов/);
   assert.match(page, /'@type': 'CollectionPage'/);
@@ -159,7 +159,7 @@ test('compact hero gives the regional festival calendar a clear SEO and GEO iden
   assert.match(layout, /ogType\?: 'article' \| 'website'/);
   assert.match(layout, /<meta property="og:type" content=\{ogType\} \/>/);
   assert.match(layout, /<meta property="og:image:alt" content=\{ogImageAlt\} \/>/);
-  assert.match(page, /\.festival-hero\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?padding:\s*clamp\(1\.35rem, 2\.15vw, 2rem\);/);
+  assert.match(page, /\.festival-hero\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?padding:\s*var\(--ke-festival-hero-padding\);/);
   assert.match(page, /\.festival-month-nav\s*\{[\s\S]*?margin:\s*0\.55rem auto 1rem;/);
   assert.match(page, /\.festival-guide\s*\{[\s\S]*?margin:\s*0 0 1\.25rem;/);
 });
@@ -175,8 +175,8 @@ test('desktop metadata scale and dense labels stay explicit', async () => {
   assert.match(page, /font-size: clamp\(21px, 1\.7vw, 25\.2px\)/);
   assert.match(page, /-webkit-line-clamp: 2/);
   assert.match(page, /month\.categoryInventory\.map/);
-  assert.match(page, /\.festival-month__categories li\s*\{[\s\S]*?width:\s*28px;[\s\S]*?height:\s*28px;/);
-  assert.match(page, /\.festival-month__categories i\s*\{[\s\S]*?width:\s*21px;[\s\S]*?height:\s*21px;/);
+  assert.match(page, /\.festival-month__categories li\s*\{[\s\S]*?width:\s*var\(--ke-festival-category-container-size\);[\s\S]*?height:\s*var\(--ke-festival-category-container-size\);/);
+  assert.match(page, /\.festival-month__categories i\s*\{[\s\S]*?width:\s*var\(--ke-festival-category-asset-size\);[\s\S]*?height:\s*var\(--ke-festival-category-asset-size\);/);
   assert.doesNotMatch(page, /visibleCategoryIcons|hiddenCategoryCount|festival-month__categories-more/);
   assert.doesNotMatch(page, /festival-month__symbol/);
 });
