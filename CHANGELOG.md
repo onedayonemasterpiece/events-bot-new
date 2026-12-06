@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Operations: prepare the immutable whole-islands Events image, enable its existing public publisher while preserving the home stub, and forward the current Live endpoint to ordinary builds.
+
 - Restore the owner-selected R8 floating-island composition with R9 conversational Search across the existing page families, retaining current data and Live transport. Canonical festival exports now keep ended editions in the restored archive. Production delivery and live acceptance remain separate.
 
 - Fixed: Kaggle Dataset create/version SDK error responses now raise through the ordinary failure path; status-input preparation errors terminate their unsubmitted run instead of retaining a created owner.
