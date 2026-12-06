@@ -39,7 +39,7 @@ test('personal feed keeps listing hydration hidden and exposes a bounded event-d
   assert.match(source, /!isEventDetail && <button[^>]*data-personal-feed-load-more/u);
   assert.match(source, /data-personal-feed-mode=\{isEventDetail \? 'pending' : undefined\}/u);
   assert.match(source, /aria-live="polite"/u);
-  assert.match(source, /hidden=\{!isEventDetail && !isForMe\}/u);
+  assert.match(source, /hidden=\{!isEventDetail\}/u);
   assert.match(source, /Шесть разных событий без бесконечной ленты/u);
   assert.match(source, /data-personal-feed-all-events[^>]*href=\{siteHomeHref\(\)\}>Все анонсы/u);
   assert.match(source, /data-personal-feed-mode="pending"/u);
@@ -231,7 +231,7 @@ test('broad continuation uses the canonical card variant and discovery controlle
   assert.match(layout, /const ranked = toArray\(store\?\.ranked \|\| store\?\.items\)/u, 'candidate and rank lookup share the controller store contract');
   assert.match(layout, /if \(ranked\?\.candidate\) return ranked\.candidate/u, 'broad cards retain candidate tags for profile actions');
   assert.match(layout, /servedListByFeed\.set\(slot, createServedListSummary/u, 'broad cards receive served-list context');
-  assert.match(layout, /card\?\.closest\('\[data-discovery-feed\], \[data-personal-feed-slot\]'\)/u, 'both card surfaces use the same controller lookup');
+  assert.match(layout, /card\?\.closest\('\[data-discovery-feed\], \[data-personal-feed-slot\][^']*'\)/u, 'both card surfaces use the same controller lookup');
   assert.match(layout, /const \{ store \} = await controllerForCard\(card\)/u);
   assert.equal((layout.match(/document\.addEventListener\('click', async \(event\) => \{\s*const button = event\.target\.closest\('\[data-feedback-action\]'\)/gu) || []).length, 1, 'feedback retains one delegated handler');
   assert.doesNotMatch(layout, /function eventCardHtml/u, 'controller parity does not reintroduce duplicate card markup');

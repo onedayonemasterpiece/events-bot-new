@@ -1191,3 +1191,26 @@ resolver persist its live ledger before export.
 
 The CTA icon assets are exact CC0 SVG Repo library copies with metadata and
 visual-selection notes in `site/public/assets/icons/question-cta/PROVENANCE.md`.
+
+## Восстановление согласованного интерфейса, 6 декабря 2026
+
+Владелец подтвердил направление показанного 30 ноября варианта
+[«R8 UI + R9 Search»](https://kenigevents.ru/preview-review-r10-whole-source-20261130/):
+общие плавающие острова основных страниц, разговорный Live-поиск и мозаичный
+hero-talk. Это целостное восстановление найденной композиции, без нового
+смешивания Home/Search разных версий. Нижнюю desktop-навигацию нельзя удалять
+как дефект без сверки. Существующая production главная остаётся заглушкой.
+
+Визуальные исходники взяты из исторической ветки
+`chatgpt/restore-r8-ui-keep-r9-search-v2-20260927`
+(`ec0a67c3c215bb3a106e01cd977c9fe7607f43da`). Пропущенные в ней зависимости
+восстановлены из её R8-донора `b7297b2b76695d07c44871b5f2febb29463266f0`.
+Это атрибуция исходников, не заявление о найденном оригинальном артефакте R10.
+Актуальные канонические данные, exporter, маршруты и Live WSS transport
+сохраняются. Завершившиеся фестивали та же SQLite-проекция передаёт отдельно
+в `archived_festivals`, чтобы восстановленный архив не терял записи.
+
+Локальный render использует исторический fixture и не доказывает свежесть
+production или доступность Live-модели. Для выпуска нужны L0 contracts,
+L1 browser по затронутым route families и штатная проверка свежего каталога.
+Сборка и публикация остаются в существующей цепочке Kaggle → бакет → CDN.

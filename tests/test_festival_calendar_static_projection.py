@@ -200,3 +200,23 @@ def test_full_export_fails_closed_without_calendar_schema(tmp_path: Path) -> Non
             require_complete=True,
         )
     con.close()
+
+
+def test_ended_festivals_remain_available_to_archive(tmp_path: Path) -> None:
+    db = tmp_path / "events.sqlite"
+    make_db(db)
+    backfill(db, apply=True)
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    projection = load_exporter().build_festival_timeline_projection(
+        con, current_date="2026-10-01",
+        generated_at="2026-10-01T10:00:00Z", require_complete=True,
+    )
+    con.close()
+    active = projection["festivals"]
+    archived = projection["archived_festivals"]
+    assert archived
+    assert all(item["endDate"] < "2026-10-01" for item in archived)
+    assert all(not item["endDate"] or item["endDate"] >= "2026-10-01" for item in active)
+    assert len(active) + len(archived) == projection["database_row_count"] == 21
+    assert not ({item["slug"] for item in active} & {item["slug"] for item in archived})

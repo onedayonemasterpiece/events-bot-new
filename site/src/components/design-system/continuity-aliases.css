@@ -1,0 +1,8 @@
+/*
+ * One remaining cross-registry alias discovered by the current-head
+ * actual-consumer census. The shell and semantic aliases that already have a
+ * canonical owner must not be repeated here.
+ */
+:root {
+  --ke-focus-intake-spinner-size: var(--ke-icon-size-feature);
+}

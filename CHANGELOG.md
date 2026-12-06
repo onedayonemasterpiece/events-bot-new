@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Restore the owner-selected R8 floating-island composition with R9 conversational Search across the existing page families, retaining current data and Live transport. Canonical festival exports now keep ended editions in the restored archive. Production delivery and live acceptance remain separate.
+
 - Fixed: Kaggle Dataset create/version SDK error responses now raise through the ordinary failure path; status-input preparation errors terminate their unsubmitted run instead of retaining a created owner.
 
 - Fixed: a permanently rejected static-build owner with an exact failed remote no longer deadlocks vector sync and the next ordinary build. Live and recoverable runs keep their single-flight protection.
