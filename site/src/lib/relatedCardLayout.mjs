@@ -264,58 +264,11 @@ export function relatedCardMediaFrameBinding(decision) {
  * Direct callers remain fail-closed; row planners opt into the final fallback
  * only after strict natural/protected grouping is exhausted.
  */
-export function resolveRelatedCardMediaTreatment(item, targetAspect, geometry = relatedCardMediaGeometry(item), options = {}) {
+export function resolveRelatedCardMediaTreatment(item, targetAspect, geometry = relatedCardMediaGeometry(item)) {
   const mediaRatio = finiteRatio(geometry?.ratio, geometry?.documentMedia ? VERY_TALL_DOCUMENT_RATIO : PREFERRED_VISUAL_RATIO);
   const normalizedTargetAspect = finiteRatio(targetAspect, mediaRatio);
   const potentialCoverCrop = cropFraction(mediaRatio, normalizedTargetAspect);
   if (geometry?.documentMedia) {
-    if (options.finalFallbackCover === true) {
-      if (geometry?.dimensionsKnown !== false && potentialCoverCrop <= EPSILON) {
-        return {
-          mediaKind:'document',
-          mediaTreatment:'document-safe-cover',
-          fit:'cover',
-          objectPosition:'50% 50%',
-          cropReason:'document_uncropped',
-          potentialCoverCrop,
-          coverCrop:0,
-          cropSafety:'uncropped',
-          cropBudgetStatus:'within-preferred',
-        };
-      }
-      const protectedCrop = verifiedDocumentTextCrop(geometry?.asset, normalizedTargetAspect, { verticalOnly:false });
-      if (protectedCrop) {
-        return {
-          mediaKind:'document',
-          mediaTreatment:'document-protected-cover',
-          fit:'cover',
-          objectPosition:protectedCrop.objectPosition,
-          cropReason:'protected_text_regions_fit',
-          potentialCoverCrop:geometry?.dimensionsKnown === false ? null : potentialCoverCrop,
-          coverCrop:geometry?.dimensionsKnown === false ? null : potentialCoverCrop,
-          cropWindow:protectedCrop.cropWindow,
-          cropSafety:'protected-text',
-          cropBudgetStatus:cropBudgetStatus(geometry?.dimensionsKnown === false ? null : potentialCoverCrop),
-        };
-      }
-      const guidedCrop = bestEffortProtectedCrop(geometry?.asset, normalizedTargetAspect);
-      const objectPosition = guidedCrop?.objectPosition || visualFallbackObjectPosition(item);
-      const hasExplicitFocal = objectPosition !== '50% 50%';
-      return {
-        mediaKind:'document',
-        mediaTreatment:'document-fallback-cover',
-        fit:'cover',
-        objectPosition,
-        cropReason:guidedCrop
-          ? 'fallback_minimal_crop_geometry_guided'
-          : hasExplicitFocal ? 'fallback_minimal_crop_focal_guided' : 'fallback_minimal_crop_unverified_text',
-        potentialCoverCrop:geometry?.dimensionsKnown === false ? null : potentialCoverCrop,
-        coverCrop:geometry?.dimensionsKnown === false ? null : potentialCoverCrop,
-        ...(guidedCrop?.cropWindow ? { cropWindow:guidedCrop.cropWindow } : {}),
-        cropSafety:'unverified-text',
-        cropBudgetStatus:cropBudgetStatus(geometry?.dimensionsKnown === false ? null : potentialCoverCrop),
-      };
-    }
     // Unknown classification and explicit classifier errors have no positive
     // crop evidence. Even known pixel dimensions cannot turn them into the
     // bounded-cover OCR exception during strict grouping.
@@ -716,7 +669,6 @@ function minimumCropFallbackRows(selected, rowSize, mediaTreatment) {
         entry.item,
         targetRatio,
         entry,
-        { finalFallbackCover:true },
       ));
       plan = {
         targetRatio,
