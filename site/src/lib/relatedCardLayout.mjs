@@ -206,23 +206,6 @@ function verifiedDocumentTextCrop(asset, targetAspect, { verticalOnly = true } =
   return crop.fit === 'cover' ? crop : null;
 }
 
-function bestEffortProtectedCrop(asset, targetAspect) {
-  const boxes = currentProtectedBoxes(asset);
-  if (!boxes.length) return null;
-  const crop = solveProtectedCrop({
-    sourceWidth:asset?.width,
-    sourceHeight:asset?.height,
-    targetAspect,
-    boxes,
-  });
-  return crop.fit === 'cover' ? crop : null;
-}
-
-function cropBudgetStatus(value) {
-  if (!Number.isFinite(value)) return 'unknown';
-  return value <= MAX_DOCUMENT_CROP + EPSILON ? 'within-preferred' : 'exceeds-preferred';
-}
-
 export function relatedCardCropProofPayload(asset) {
   if (!asset || typeof asset !== 'object') return {};
   const proof = {};
@@ -248,9 +231,7 @@ export function relatedCardMediaFrameBinding(decision) {
     objectPosition:fit === 'cover' && requestedPosition ? requestedPosition : '50% 50%',
     cropPermission:fit === 'contain'
       ? 'forbidden'
-      : mediaTreatment === 'document-fallback-cover'
-        ? 'fallback-minimal'
-        : mediaTreatment.startsWith('document-') ? 'reviewed-bounded' : 'allowed',
+      : mediaTreatment.startsWith('document-') ? 'reviewed-bounded' : 'allowed',
   };
 }
 
@@ -258,11 +239,8 @@ export function relatedCardMediaFrameBinding(decision) {
  * Final compact-card treatment. Classified visual media fills its shell.
  * A crop-area limit is not evidence that OCR text survives the crop.
  * Document media remains whole unless current source-bound OCR boxes prove a
- * vertical crop; an exact-ratio cover is uncropped and is still allowed. The
- * The preferred 20% budget remains a strict-candidate ceiling and a fallback
- * diagnostic; it is not a final-fallback veto that can reintroduce fields.
- * Direct callers remain fail-closed; row planners opt into the final fallback
- * only after strict natural/protected grouping is exhausted.
+ * vertical crop; an exact-ratio cover is uncropped and is still allowed.
+ * Row grouping never overrides the ordinary fail-closed treatment.
  */
 export function resolveRelatedCardMediaTreatment(item, targetAspect, geometry = relatedCardMediaGeometry(item)) {
   const mediaRatio = finiteRatio(geometry?.ratio, geometry?.documentMedia ? VERY_TALL_DOCUMENT_RATIO : PREFERRED_VISUAL_RATIO);
@@ -654,10 +632,8 @@ function minimumCropFallbackRows(selected, rowSize, mediaTreatment) {
     const entries = selected.slice(offset, offset + rowSize);
     let plan = rowPlan(entries, mediaTreatment);
     if (!plan) {
-      // Natural/protected grouping has been exhausted. Balance the extreme
-      // document ratios to minimize the worst crop, then fill every loaded
-      // frame. Unverified text risk remains explicit on each decision; it is
-      // not misrepresented as source-bound OCR proof.
+      // Keep the remaining row while the ordinary media decision preserves
+      // unverified documents whole.
       const naturalAnchor = entries.find((entry) => (
         entry.documentMedia && entryResourcePresent(entry) && entry.dimensionsKnown !== false
       ));
