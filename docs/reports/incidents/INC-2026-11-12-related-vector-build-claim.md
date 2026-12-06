@@ -547,6 +547,6 @@ writer, state field, timer or manual claim reset is introduced. Successful,
 live, unknown and retryable owners retain exact-recovery protection.
 The distinguishing fixture reproduces both blocked lanes before the change;
 negative controls retain successful/live/nonterminal and recoverable owners.
-Local regression passed 58 tests. Production deployment and ordinary vector/
+Local regression passed 108 release/vector/debounce tests. Production deployment and ordinary vector/
 build progression have not yet been performed for this change. Website
 restoration and this incident remain open.

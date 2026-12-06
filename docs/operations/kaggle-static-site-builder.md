@@ -944,7 +944,10 @@ runner defaults to 45 minutes, the Events command to 90 minutes, and the outbox
 runtime budget to 14400 seconds. Those source values are shorter than the
 reported queue. Ordinary non-forced builds already submit with `--no-wait` and
 adopt the exact remote later; do not apply the manual waited command to a queued
-production run. Input retention and terminal status handling must remain tied
+production run. The outbox budget is per handler invocation, not the age of a pending remote.
+The exact adoption path returns live for QUEUED without a new push or cleanup;
+an offline five-hour queued fixture covers that behavior. Input retention and
+terminal status handling must remain tied
 to the actual run rather than treating elapsed allocation time as failure.
 
 A final-error outbox owner whose exact remote also has a failed/cancelled

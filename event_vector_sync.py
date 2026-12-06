@@ -370,8 +370,7 @@ async def run_event_vector_sync(
             await asyncio.to_thread(_atomic_write_json, receipt_path, receipt)
             if projection_snapshot:
                 await asyncio.to_thread(
-                    prune_immutable_snapshots,
-    static_site_owner_permanently_failed, projection_root,
+                    prune_immutable_snapshots, projection_root,
                     preserve_paths=list(projection_snapshot.values()), keep_latest_terminal=1,
                 )
 
