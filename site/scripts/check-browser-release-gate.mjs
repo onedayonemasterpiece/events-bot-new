@@ -758,7 +758,7 @@ async function assertColdAndPointerKeyboard(page, origin, route, { expectMultipl
       event.stopImmediatePropagation();
     }, { capture:true });
   });
-  const headerPointer = await clickInertWithin(page, '.site-header', 'site header');
+  const headerPointer = await clickInertWithin(page, '.site-nav', 'site navigation island');
   await page.evaluate(() => document.activeElement?.blur());
   await dispatchPhysicalKey(page, 'KeyL', 'д');
   invariant(await page.evaluate(() => window.__releaseGateNegativeLikes) === 0, 'header provenance leaked current-event KeyL ownership');
