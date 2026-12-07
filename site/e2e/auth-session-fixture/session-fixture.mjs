@@ -295,7 +295,7 @@ export function createAuthSessionBrokerIssuer(options = {}) {
         try {
           payload = await response.json();
         } catch (error) {
-          throw blocked('BROKER_RESPONSE_INVALID', error);
+          throw blocked(`BROKER_RESPONSE_INVALID_HTTP_${Number(response?.status || 0)}`, error);
         }
         if (!response?.ok) {
           const code = String(payload?.error || '').replace(/[^a-z0-9_]/gu, '').toUpperCase();

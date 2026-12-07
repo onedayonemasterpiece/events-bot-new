@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 12
     environment: { name: search-e2e }
     env:
-      FLY_APP_NAME: ${{ vars.SEARCH_E2E_FLY_APP_NAME }}
+      LIVE_SEARCH_API_URL: https://events.78.111.90.203.sslip.io/api/live-search
       AUTH_SESSION_BROKER_URL: ${{ secrets.SEARCH_E2E_AUTH_BROKER_URL }}
       AUTH_SESSION_BROKER_OIDC_AUDIENCE: kenigevents-static-search-broker
       PERSONALIZATION_SUPABASE_URL: ${{ vars.SEARCH_E2E_SUPABASE_URL }}
