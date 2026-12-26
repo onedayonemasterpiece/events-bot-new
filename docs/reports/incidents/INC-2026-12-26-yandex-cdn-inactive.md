@@ -15,7 +15,7 @@ On 2026-12-26, the public edge for `static.kenigevents.ru` intermittently served
 
 The certificate itself was not missing, expired, or incorrectly bound. Certificate Manager already contained the issued `kenigevents-static` certificate for the exact hostname, and CDN control-plane readback showed `CM / READY`. DNS also pointed to the correct provider CNAME. The missing operational state was CDN resource activation: the pre-activation resource readback at 2026-12-26 14:32:17 UTC did not contain `active: true`. Re-applying the certificate binding alone did not restore delivery. A separate update with `--active` made the API return `active: true`, after which serving workers converged and strict HTTPS/image requests from the production container succeeded.
 
-The exact reason why the resource became inactive is **UNKNOWN**. Yandex documents automatic deactivation after 90 days without user requests as well as manual deactivation; billing suspension is another known failure path, but no current audit event proving which trigger occurred was retrieved. The September recurrence on the same resource was associated with billing suspension; that history is not proof of today's trigger.
+The exact event that changed the resource's activation state is **UNKNOWN** because current Yandex audit events and the resource's last-request timestamp were not retrieved. There is, however, an important timing clue: the existing `INC-2026-09-27-static-cdn-tls-regression.md` records that the same custom domain was already serving the wrong certificate on 2026-09-27 and remained open with no proven recovery; 2026-12-26 is exactly 90 calendar days later. Yandex documents automatic transition to `Not active` after 90 days without user requests. If the September TLS failure prevented successful HTTP requests from reaching the CDN for that interval, automatic inactivity is a plausible explanation for the activation state seen today. This remains a hypothesis until last-request metrics or an audit event confirms it. The separate 2026-09-01 billing suspension is an earlier known failure path, not proof of a new billing suspension on 2026-12-26.
 
 ## User / Business Impact
 
@@ -35,7 +35,10 @@ The exact reason why the resource became inactive is **UNKNOWN**. Yandex documen
 
 All timestamps below are UTC; Tallinn local time on this date was UTC+02:00.
 
-- 2026-12-26 13:45:31: the earlier production snapshot recorded a fresh hostname-mismatch failure for `event_media_review` (job `198584`, event `12437`).
+- 2026-06-28 15:48:24: Yandex created CDN resource `bc8rani5q2j4yfpl7oge`.
+- 2026-09-01: the earlier billing-suspension incident on this resource was mitigated by reapplying the certificate and active state; the record reported public TLS/HTTP recovery.
+- 2026-09-27 14:15–14:17: `INC-2026-09-27-static-cdn-tls-regression.md` recorded the same default-certificate/hostname-mismatch symptom on this domain. That incident remained open; its underlying cause and a durable public recovery were not proven.
+- 2026-12-26 13:45:31: the production snapshot recorded a fresh hostname-mismatch failure for `event_media_review` (job `198584`, event `12437`). This is 90 days after the September 27 detection. The interval aligns with Yandex's documented inactivity threshold but does not, by itself, prove the last successful CDN request or the automatic-deactivation event.
 - 2026-12-26 14:32:05: `yc cdn resource update` re-applied the existing Certificate Manager certificate. Readback at 14:32:17 showed the certificate as `CM / READY`, but did not show `active: true`; strict hostname verification was still failing.
 - 2026-12-26 14:39:35: a separate resource update explicitly enabled the CDN resource with `--active`, preserving the existing certificate binding. Readback at 14:39:47 showed `active: true` and `ssl_certificate: CM / READY` for certificate `fpqs4u9csqlo3qlldgjb`.
 - 2026-12-26 14:50:41: the first new RunCoveer TLS probe returned the correct SAN. A strict HTTPS probe 18 seconds later still saw a hostname mismatch, demonstrating that propagation was not yet uniform.
@@ -51,7 +54,7 @@ All timestamps below are UTC; Tallinn local time on this date was UTC+02:00.
 2. The valid certificate was already present and correctly assigned. Certificate `fpqs4u9csqlo3qlldgjb` (`kenigevents-static`) had status `ISSUED`, subject/domain `static.kenigevents.ru`, Let's Encrypt issuer, and expiry `2027-03-25T12:13:04Z`. The CDN resource showed `ssl_certificate.type=CM`, `status=READY`, and the same certificate ID.
 3. DNS was not the cause. `static.kenigevents.ru` CNAME resolved to `d1dbb74e06652ac7.topology.gslb.yccdn.ru`, exactly matching the CDN resource's `provider_cname`.
 4. The first update repeated the certificate assignment but did not activate the resource. The separate `--active` update changed the serving state. During propagation, individual checks briefly disagreed; repeated probes were required.
-5. The precise trigger that made the resource inactive is **UNKNOWN** pending Yandex audit history. Possible documented triggers include 90 days without requests or manual deactivation. The prior 2026-09-01 billing-related incident is related history, not proof of a new billing suspension.
+5. The precise trigger that made the resource inactive is **UNKNOWN** pending last-request metrics or Yandex audit history. Automatic inactivity after 90 days without requests is the leading hypothesis because the same TLS regression was already recorded on 2026-09-27, exactly 90 days before this recovery; a manual deactivation remains possible. The 2026-09-01 billing-related incident is related history, not proof of a new billing suspension. The 90-day timing may explain the inactive state seen on 2026-12-26, but it does not independently explain why the wrong certificate was first observed on 2026-09-27.
 
 ## Contributing Factors
 
