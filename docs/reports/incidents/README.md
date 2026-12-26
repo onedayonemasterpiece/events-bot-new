@@ -1,5 +1,7 @@
 # Инциденты
 
+- [INC-2026-12-26 — неактивный Yandex CDN и TLS `static.kenigevents.ru`](INC-2026-12-26-yandex-cdn-inactive.md). Сертификат был ISSUED/READY и DNS — корректным, но ресурс не был активен для раздачи; включён через `yc --active`, CDN/TLS и реальные image objects проверены из production. Причина деактивации и полный media/VK backlog catch-up остаются открытыми.
+
 - [INC-2026-11-28: Full static site candidate disabled](INC-2026-11-28-full-site-candidate-disabled.md) — open; full candidate and public acceptance pending.
 
 - [INC-2026-11-27 — VK calendar upload без файла](INC-2026-11-27-vk-calendar-upload-no-file.md). Повторная ошибка внешней загрузки; причина открыта, безопасная диагностика формы ответа без изменения доставки.
