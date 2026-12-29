@@ -9,7 +9,7 @@
 
 ## [Unreleased]
 
-- Added `GoogleAIClient.generate_content_structured_async()` to return ordered provider function-call names, arguments and optional IDs alongside visible text and `UsageInfo`; the legacy tuple API is unchanged and calls are not executed.
+- Extended `GenerateContentResult` with the exact original first-candidate `Content` object by identity for structured tool-call responses. The opaque `candidate_content` is transient for the same-turn roundtrip and omitted from `repr`; it is not logged, serialized or persisted, and the legacy `(text, UsageInfo)` tuple remains unchanged.
 
 - Operations: prepare the immutable whole-islands Events image, enable its existing public publisher while preserving the home stub, and forward the current Live endpoint to ordinary builds.
 
