@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Added `GoogleAIClient.generate_content_structured_async()` to return ordered provider function-call names, arguments and optional IDs alongside visible text and `UsageInfo`; the legacy tuple API is unchanged and calls are not executed.
+
 - Operations: prepare the immutable whole-islands Events image, enable its existing public publisher while preserving the home stub, and forward the current Live endpoint to ordinary builds.
 
 - Restore the owner-selected R8 floating-island composition with R9 conversational Search across the existing page families, retaining current data and Live transport. Canonical festival exports now keep ended editions in the restored archive. Production delivery and live acceptance remain separate.
