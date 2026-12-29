@@ -93,7 +93,7 @@ def _mock_provider_ledger(monkeypatch, client):
             quota_scope="google:test-project",
         )
 
-    async def noop(**_kwargs):
+    async def noop(*_args, **_kwargs):
         return None
 
     monkeypatch.setattr(client, "_reserve", reserve)
