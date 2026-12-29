@@ -5101,8 +5101,14 @@ def build_related(
         # First publications need their own anchors, not a cold audit of every
         # old page. Keep the complete catalog available to retrieval/verifier.
         changed_cached_event_ids = changed_event_ids & previous_id_set
-        targets = set(anchor_ids) | (
-            changed_cached_event_ids if previous_fingerprints else set()
+        # A non-empty publication workset is an explicit scope: rebuild only
+        # those requested anchors and changed anchors represented in the cache.
+        # With no selected anchors, retain the normal incremental behaviour for
+        # newly added events so a just-created event can seed its first graph.
+        targets = (
+            set(anchor_ids) | changed_cached_event_ids
+            if anchor_ids
+            else set(changed_event_ids)
         )
         targets.difference_update(cached_verified_event_ids - changed_cached_event_ids)
         targets.intersection_update(current_id_set)
