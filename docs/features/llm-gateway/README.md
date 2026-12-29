@@ -361,6 +361,13 @@ responses. Both methods use the same Google client and
 `google_ai_reserve → google_ai_mark_sent → provider → google_ai_finalize`
 ledger lifecycle.
 
+For a tool-call response, `candidate_content` holds the exact original first
+candidate `Content` object from the preferred SDK response (identity preserved,
+not reconstructed). It is an opaque, transient in-memory value for the immediate
+same-turn function-response roundtrip only: do not log, serialize, persist or
+normalize it. `repr(result)` omits it. The field is `None` when no tool-call
+response is returned, and the legacy tuple API never exposes it.
+
 ```python
 result = await client.generate_content_structured_async(
     model="gemini-3.1-flash-lite",
