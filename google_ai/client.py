@@ -2960,6 +2960,7 @@ class GoogleAIClient:
         max_output_tokens: Optional[int],
         provider_timeout_seconds: Optional[float] = None,
         function_calls_out: Optional[list[dict[str, Any]]] = None,
+        candidate_content_out: Optional[list[Any]] = None,
     ) -> tuple[str, UsageInfo]:
         """Call Google AI provider."""
         # Build generation config
