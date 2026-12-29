@@ -147,6 +147,13 @@ class GenerateContentResult(NamedTuple):
     text: str
     usage: UsageInfo
     function_calls: tuple[dict[str, Any], ...] = ()
+    candidate_content: Any = None
+
+    def __repr__(self) -> str:
+        return (
+            f"GenerateContentResult(text={self.text!r}, usage={self.usage!r}, "
+            f"function_calls={self.function_calls!r})"
+        )
 
 
 @dataclass(frozen=True)
@@ -1731,6 +1738,7 @@ class GoogleAIClient:
                 attempt_no = attempt_cursor
                 try:
                     function_calls: list[dict[str, Any]] | None = [] if capture_function_calls else None
+                    candidate_content: list[Any] | None = [] if capture_function_calls else None
                     response_text, usage = await self._attempt_generate(
                         ctx=ctx,
                         attempt_no=attempt_no,
@@ -1742,9 +1750,13 @@ class GoogleAIClient:
                         attempt_observer=attempt_observer,
                         provider_timeout_seconds=provider_timeout_seconds,
                         **({"function_calls_out": function_calls} if function_calls is not None else {}),
+                        **({"candidate_content_out": candidate_content} if candidate_content is not None else {}),
                     )
                     usage.model = limit_model
-                    return GenerateContentResult(response_text, usage, tuple(function_calls or ()))
+                    return GenerateContentResult(
+                        response_text, usage, tuple(function_calls or ()),
+                        candidate_content[0] if candidate_content else None,
+                    )
                 except RateLimitError as e:
                     if not e.quota_scope:
                         e.quota_scope = ctx.quota_scope
@@ -2138,6 +2150,7 @@ class GoogleAIClient:
         attempt_observer: Optional[Callable[[dict[str, Any]], None]] = None,
         provider_timeout_seconds: Optional[float] = None,
         function_calls_out: Optional[list[dict[str, Any]]] = None,
+        candidate_content_out: Optional[list[Any]] = None,
     ) -> tuple[str, UsageInfo]:
         """Single attempt to generate content."""
         
@@ -2210,6 +2223,7 @@ class GoogleAIClient:
                     max_output_tokens=max_output_tokens,
                     provider_timeout_seconds=provider_timeout_seconds,
                     **({"function_calls_out": function_calls_out} if function_calls_out is not None else {}),
+                    **({"candidate_content_out": candidate_content_out} if candidate_content_out is not None else {}),
                 )
             
             duration_ms = int((_monotonic() - start_time) * 1000)
@@ -3262,7 +3276,13 @@ class GoogleAIClient:
             "modelVersion",
         )
         response_text = _extract_text(response)
-        if function_calls_out is not None: function_calls_out.extend(_extract_function_calls(response))
+        if function_calls_out is not None:
+            extracted_calls = _extract_function_calls(response)
+            function_calls_out.extend(extracted_calls)
+            if extracted_calls and candidate_content_out is not None:
+                candidates = _field(response, "candidates") or []
+                if candidates:
+                    candidate_content_out.append(_field(candidates[0], "content"))
         if "MAX_TOKENS" in finish_reasons:
             raise ProviderError(
                 error_type="output_truncated",
