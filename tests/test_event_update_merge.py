@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -521,6 +521,8 @@ async def test_smart_update_unknown_keeps_legacy_free_then_ordinary_merge_correc
 
     monkeypatch.setattr(sut, "SMART_UPDATE_LLM_DISABLED", True)
     monkeypatch.setattr(sut, "_classify_topics", no_topics)
+    # This test concerns semantic merge precedence, not past-event exclusion.
+    event_date = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
     db = Database(str(tmp_path / "smart-facts.sqlite"))
     await db.init()
     try:
@@ -532,7 +534,7 @@ async def test_smart_update_unknown_keeps_legacy_free_then_ordinary_merge_correc
                 source_url="https://example.test/free",
                 source_text="Регистрация открыта.",
                 title="Точное событие",
-                date="2026-12-10",
+                date=event_date,
                 time="18:00",
                 location_name="Точный зал",
                 city="Калининград",
@@ -561,7 +563,7 @@ async def test_smart_update_unknown_keeps_legacy_free_then_ordinary_merge_correc
                 source_url="https://example.test/paid",
                 source_text="Вход 500 рублей.",
                 title="Точное событие",
-                date="2026-12-10",
+                date=event_date,
                 time="18:00",
                 location_name="Точный зал",
                 city="Калининград",

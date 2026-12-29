@@ -3979,27 +3979,43 @@ def build_pgvector_related_chain(
             int(total_response_max_bytes) if total_response_max_bytes is not None else None
         ),
     }
-    for event in events:
+    target_events = [
+        event for event in events
+        if anchor_ids is None or int(event["id"]) in anchor_ids
+    ]
+    target_count = len(target_events)
+    progress_interval = 1 if anchor_ids is not None else 100
+    for anchor_index, event in enumerate(target_events, start=1):
+        anchor_started = time.monotonic()
         event_id = int(event["id"])
-        if anchor_ids is not None and event_id not in anchor_ids:
-            continue
-        rows = personalization_supabase_request(
-            COMPACT_RELATED_RPC,
-            {
-                "p_anchor_event_id": event_id,
-                "p_embedding_model": embedding_model,
-                "p_embedding_dim": 768,
-                "p_match_count": match_count,
-                "p_date_from": current_date,
-                "p_date_to": None,
-                "p_embedding_doc_kind": embedding_doc_kind,
-            },
-            timeout=45.0,
-            response_max_bytes=response_max_bytes,
-            total_response_max_bytes=total_response_max_bytes,
-            metrics=retrieval_metrics,
-            expected_row_fields=COMPACT_RELATED_FIELDS,
-        ) or []
+        try:
+            rows = personalization_supabase_request(
+                COMPACT_RELATED_RPC,
+                {
+                    "p_anchor_event_id": event_id,
+                    "p_embedding_model": embedding_model,
+                    "p_embedding_dim": 768,
+                    "p_match_count": match_count,
+                    "p_date_from": current_date,
+                    "p_date_to": None,
+                    "p_embedding_doc_kind": embedding_doc_kind,
+                },
+                timeout=45.0,
+                response_max_bytes=response_max_bytes,
+                total_response_max_bytes=total_response_max_bytes,
+                metrics=retrieval_metrics,
+                expected_row_fields=COMPACT_RELATED_FIELDS,
+            ) or []
+        except Exception as exc:
+            log_stage(
+                "pgvector_anchor_error",
+                anchor_event_id=event_id,
+                anchors_completed=anchor_index - 1,
+                anchor_count=target_count,
+                request_count=retrieval_metrics["request_count"],
+                error=str(exc)[:500],
+            )
+            raise
         scored: list[dict[str, Any]] = []
         excluded_ids = {event_id, *[int(item) for item in event.get("other_date_ids") or []]}
         for row in rows:
@@ -4035,6 +4051,17 @@ def build_pgvector_related_chain(
             })
         scored.sort(key=lambda item: (-float(item["related_score"]), -float(item.get("vector_similarity") or 0), int(item["event_id"])))
         chains[str(event_id)] = scored[:40]
+        if anchor_ids is not None or anchor_index % progress_interval == 0 or anchor_index == target_count:
+            log_stage(
+                "pgvector_anchor_progress",
+                anchor_event_id=event_id,
+                anchors_completed=anchor_index,
+                anchor_count=target_count,
+                candidate_count=len(scored),
+                request_count=retrieval_metrics["request_count"],
+                row_count=retrieval_metrics["row_count"],
+                elapsed_ms=int((time.monotonic() - anchor_started) * 1000),
+            )
     graph_meta = apply_pgvector_graph_reciprocity(events, chains)
     if graph_meta_out is not None:
         graph_meta_out.clear()
@@ -5073,9 +5100,26 @@ def build_related(
             cached_raw_chains = None
         # First publications need their own anchors, not a cold audit of every
         # old page. Keep the complete catalog available to retrieval/verifier.
-        targets = set(anchor_ids) | (changed_event_ids if previous_fingerprints else set())
-        targets.difference_update(cached_verified_event_ids - changed_event_ids)
+        changed_cached_event_ids = changed_event_ids & previous_id_set
+        # A non-empty publication workset is an explicit scope: rebuild only
+        # those requested anchors and changed anchors represented in the cache.
+        # With no selected anchors, retain the normal incremental behaviour for
+        # newly added events so a just-created event can seed its first graph.
+        targets = (
+            set(anchor_ids) | changed_cached_event_ids
+            if anchor_ids
+            else set(changed_event_ids)
+        )
+        targets.difference_update(cached_verified_event_ids - changed_cached_event_ids)
         targets.intersection_update(current_id_set)
+        log_stage(
+            "pgvector_incremental_targets",
+            requested_anchor_count=len(anchor_ids),
+            cached_anchor_count=len(previous_id_set),
+            changed_cached_anchor_count=len(changed_cached_event_ids),
+            target_count=len(targets),
+            verified_cached_anchor_count=len(cached_verified_event_ids),
+        )
         chains = copy.deepcopy(cache.get("chains") or {}) if cache_compatible else {}
         raw_chains_for_cache = copy.deepcopy(cached_raw_chains or chains)
         fresh = build_pgvector_related_chain(

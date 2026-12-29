@@ -1093,3 +1093,167 @@ def test_missing_catalog_candidate_does_not_complete_requested_audit(monkeypatch
     assert 1 not in meta['verified_event_ids']
     assert 2 in meta['verified_event_ids']
     assert next(item for item in result['1'] if item['event_id'] == 2)['llm_semantic_score'] == .8
+
+
+def test_scoped_pgvector_targets_do_not_expand_to_every_uncached_catalog_event(
+    tmp_path, monkeypatch
+):
+    exporter = _load_exporter_module()
+    events = [_related_event(i, f"Event {i}", day=(i % 28) + 1) for i in range(1, 31)]
+    previous_fingerprints = {
+        str(event["id"]): exporter.event_fingerprint(event) for event in events[:2]
+    }
+    # This cached event changed; uncached catalog IDs must not all become
+    # incremental targets merely because the cache covers an earlier slice.
+    events[1]["title"] = "Changed cached event"
+    cached_chains = {
+        "1": [{"event_id": 2, "related_score": 0.9, "vector_similarity": 0.9,
+               "slot_type": "pure_related"}],
+        "2": [{"event_id": 1, "related_score": 0.9, "vector_similarity": 0.9,
+               "slot_type": "pure_related"}],
+    }
+    cache = {
+        "schema_version": exporter.PGVECTOR_RELATED_CACHE_SCHEMA_VERSION,
+        "algorithm": exporter.PGVECTOR_RELATED_ALGORITHM,
+        "embedding_model": "gemini-embedding-2",
+        "embedding_document_version": "related_v1",
+        "related_corpus_revision": "a" * 64,
+        "event_ids": [1, 2],
+        "event_fingerprints": previous_fingerprints,
+        "chains": cached_chains,
+        "raw_chains": cached_chains,
+        "gemma_verified_event_ids": [],
+        "gemma_audit_cache": {},
+    }
+    monkeypatch.setattr(exporter, "load_related_cache", lambda _path: cache)
+    monkeypatch.setattr(exporter, "save_related_cache", lambda _path, _payload: True)
+    observed = {}
+
+    def fake_build(items, **kwargs):
+        observed["anchor_ids"] = set(kwargs["anchor_ids"])
+        kwargs["graph_meta_out"].update({"policy": "test", "event_count": len(items)})
+        kwargs["retrieval_receipt_out"].update({
+            "request_count": len(observed["anchor_ids"]),
+            "row_count": len(observed["anchor_ids"]),
+        })
+        return {
+            str(anchor_id): [{
+                "event_id": 1,
+                "related_score": 0.9,
+                "vector_similarity": 0.9,
+                "slot_type": "pure_related",
+                "reason_codes": [],
+                "retrieval_sources": ["supabase_pgvector", "event_embedding"],
+            }]
+            for anchor_id in observed["anchor_ids"]
+        }
+
+    monkeypatch.setattr(exporter, "build_pgvector_related_chain", fake_build)
+    result = exporter.build_related(
+        events,
+        current_date="2026-12-29",
+        anchor_ids={29, 30},
+        related_mode="pgvector",
+        cache_path=tmp_path / "related.json",
+        gemma_verify=False,
+        related_corpus_revision="b" * 64,
+    )
+
+    assert observed["anchor_ids"] == {2, 29, 30}
+    assert result["cache"]["state"] == "incremental"
+    assert set(result["related"]) == {str(event["id"]) for event in events}
+
+
+def test_empty_scoped_pgvector_selection_keeps_new_catalog_ids_incremental(
+    tmp_path, monkeypatch
+):
+    exporter = _load_exporter_module()
+    events = [_related_event(i, f"Event {i}", day=i) for i in range(1, 4)]
+    cached_events = events[:2]
+    cached_chains = {
+        str(event["id"]): [] for event in cached_events
+    }
+    cache = {
+        "schema_version": exporter.PGVECTOR_RELATED_CACHE_SCHEMA_VERSION,
+        "algorithm": exporter.PGVECTOR_RELATED_ALGORITHM,
+        "embedding_model": "gemini-embedding-2",
+        "embedding_document_version": "related_v1",
+        "related_corpus_revision": "a" * 64,
+        "event_ids": [1, 2],
+        "event_fingerprints": {
+            str(event["id"]): exporter.event_fingerprint(event)
+            for event in cached_events
+        },
+        "chains": cached_chains,
+        "raw_chains": cached_chains,
+        "gemma_verified_event_ids": [],
+        "gemma_audit_cache": {},
+    }
+    monkeypatch.setattr(exporter, "load_related_cache", lambda _path: cache)
+    monkeypatch.setattr(exporter, "save_related_cache", lambda _path, _payload: True)
+    observed = {}
+
+    def fake_build(items, **kwargs):
+        observed["anchor_ids"] = set(kwargs["anchor_ids"])
+        kwargs["graph_meta_out"].update({"policy": "test", "event_count": len(items)})
+        kwargs["retrieval_receipt_out"].update({
+            "request_count": len(observed["anchor_ids"]),
+            "row_count": len(observed["anchor_ids"]),
+        })
+        return {
+            "3": [{
+                "event_id": 1,
+                "related_score": 0.9,
+                "vector_similarity": 0.9,
+                "slot_type": "pure_related",
+                "reason_codes": [],
+                "retrieval_sources": ["supabase_pgvector", "event_embedding"],
+            }]
+        }
+
+    monkeypatch.setattr(exporter, "build_pgvector_related_chain", fake_build)
+    result = exporter.build_related(
+        events,
+        current_date="2026-12-29",
+        anchor_ids=set(),
+        related_mode="pgvector",
+        cache_path=tmp_path / "related.json",
+        gemma_verify=False,
+        related_corpus_revision="a" * 64,
+    )
+
+    assert observed["anchor_ids"] == {3}
+    assert result["cache"]["state"] == "incremental"
+    assert result["related"]["3"]["similar"] == [1]
+
+
+def test_scoped_pgvector_retrieval_emits_per_anchor_progress(monkeypatch):
+    exporter = _load_exporter_module()
+    events = [
+        _related_event(1, "One", day=1),
+        _related_event(2, "Two", day=2),
+        _related_event(3, "Three", day=3),
+        _related_event(4, "Four", day=4),
+    ]
+    stages = []
+    calls = []
+
+    def request(_name, payload, **_kwargs):
+        anchor_id = int(payload["p_anchor_event_id"])
+        calls.append(anchor_id)
+        return [{"event_id": 1, "vector_similarity": 0.9}]
+
+    monkeypatch.setattr(exporter, "personalization_supabase_request", request)
+    monkeypatch.setattr(
+        exporter, "log_stage", lambda stage, **fields: stages.append((stage, fields))
+    )
+
+    exporter.build_pgvector_related_chain(
+        events, current_date="2026-12-29", anchor_ids={2, 4}
+    )
+
+    progress = [fields for stage, fields in stages if stage == "pgvector_anchor_progress"]
+    assert calls == [2, 4]
+    assert [item["anchor_event_id"] for item in progress] == [2, 4]
+    assert [item["anchors_completed"] for item in progress] == [1, 2]
+    assert all(item["anchor_count"] == 2 for item in progress)
