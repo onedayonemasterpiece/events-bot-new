@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
-from typing import Any, Callable, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Callable, NamedTuple, Optional, Sequence, TYPE_CHECKING
 from time import monotonic as _monotonic
 
 from google_ai.exceptions import RateLimitError, ProviderError, ReservationError
@@ -141,6 +141,12 @@ class UsageInfo:
         if actual <= 0:
             return None
         return float(self.reserved_tokens) / float(actual)
+
+
+class GenerateContentResult(NamedTuple):
+    text: str
+    usage: UsageInfo
+    function_calls: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1593,6 +1599,38 @@ class GoogleAIClient:
         reservation_calibration: Optional[TokenReservationCalibration] = None,
         prompt_version: Optional[str] = None,
     ) -> tuple[str, UsageInfo]:
+        """Keep the original text-only tuple contract."""
+        result = await self._generate_content_result_async(**{k: v for k, v in locals().items() if k != "self"})
+        return result.text, result.usage
+
+    async def generate_content_structured_async(
+        self, model: str, prompt: Any, **kwargs: Any
+    ) -> GenerateContentResult:
+        """Return ordered provider function calls without executing them."""
+        return await self._generate_content_result_async(
+            model=model, prompt=prompt, capture_function_calls=True, **kwargs
+        )
+
+    async def _generate_content_result_async(
+        self,
+        model: str,
+        prompt: Any,
+        generation_config: Optional[dict] = None,
+        safety_settings: Optional[list] = None,
+        max_output_tokens: Optional[int] = None,
+        candidate_key_ids: Optional[list[str]] = None,
+        fallback_models: Optional[list[str]] = None,
+        *,
+        allow_model_fallback: bool = True,
+        provider_timeout_seconds: Optional[float] = None,
+        max_provider_attempts: Optional[int] = None,
+        attempt_observer: Optional[Callable[[dict[str, Any]], None]] = None,
+        use_provider_count_tokens: bool = False,
+        input_token_count: Optional[InputTokenCount] = None,
+        reservation_calibration: Optional[TokenReservationCalibration] = None,
+        prompt_version: Optional[str] = None,
+        capture_function_calls: bool = False,
+    ) -> GenerateContentResult:
         """Generate content with rate limiting and retries.
         
         Args:
@@ -1622,7 +1660,7 @@ class GoogleAIClient:
             prompt_version: Prompt-family version used to bind calibration.
             
         Returns:
-            Tuple of (response_text, usage_info)
+            GenerateContentResult with visible text, UsageInfo and optional function calls.
             
         Raises:
             RateLimitError: If rate limits exceeded (NO_WAIT)
@@ -1692,6 +1730,7 @@ class GoogleAIClient:
                 attempt_cursor += 1
                 attempt_no = attempt_cursor
                 try:
+                    function_calls: list[dict[str, Any]] | None = [] if capture_function_calls else None
                     response_text, usage = await self._attempt_generate(
                         ctx=ctx,
                         attempt_no=attempt_no,
@@ -1702,9 +1741,10 @@ class GoogleAIClient:
                         candidate_key_ids=attempt_candidate_key_ids,
                         attempt_observer=attempt_observer,
                         provider_timeout_seconds=provider_timeout_seconds,
+                        **({"function_calls_out": function_calls} if function_calls is not None else {}),
                     )
                     usage.model = limit_model
-                    return response_text, usage
+                    return GenerateContentResult(response_text, usage, tuple(function_calls or ()))
                 except RateLimitError as e:
                     if not e.quota_scope:
                         e.quota_scope = ctx.quota_scope
@@ -2097,6 +2137,7 @@ class GoogleAIClient:
         candidate_key_ids: Optional[list[str]],
         attempt_observer: Optional[Callable[[dict[str, Any]], None]] = None,
         provider_timeout_seconds: Optional[float] = None,
+        function_calls_out: Optional[list[dict[str, Any]]] = None,
     ) -> tuple[str, UsageInfo]:
         """Single attempt to generate content."""
         
@@ -2168,6 +2209,7 @@ class GoogleAIClient:
                     safety_settings=safety_settings,
                     max_output_tokens=max_output_tokens,
                     provider_timeout_seconds=provider_timeout_seconds,
+                    **({"function_calls_out": function_calls_out} if function_calls_out is not None else {}),
                 )
             
             duration_ms = int((_monotonic() - start_time) * 1000)
@@ -2903,6 +2945,7 @@ class GoogleAIClient:
         safety_settings: Optional[list],
         max_output_tokens: Optional[int],
         provider_timeout_seconds: Optional[float] = None,
+        function_calls_out: Optional[list[dict[str, Any]]] = None,
     ) -> tuple[str, UsageInfo]:
         """Call Google AI provider."""
         # Build generation config
@@ -3151,6 +3194,21 @@ class GoogleAIClient:
             # caller raises ProviderError and retries / falls back.
             return ""
 
+        def _field(value: Any, key: str) -> Any:
+            return value.get(key) if isinstance(value, dict) else getattr(value, key, None)
+
+        def _extract_function_calls(resp: Any) -> list[dict[str, Any]]:
+            calls: list[dict[str, Any]] = []
+            for candidate in getattr(resp, "candidates", None) or []:
+                for part in _field(_field(candidate, "content"), "parts") or []:
+                    call, name = _field(part, "function_call"), None
+                    name = _field(call, "name")
+                    if not _field(part, "thought") and isinstance(name, str) and name:
+                        item = {"name": name, "args": _field(call, "args") or {}}
+                        if call_id := _field(call, "id"): item["id"] = call_id
+                        calls.append(item)
+            return calls
+
         def _diagnose_empty(resp: Any) -> str:
             """Best-effort, repr-safe summary of why extraction yielded no text.
 
@@ -3204,6 +3262,7 @@ class GoogleAIClient:
             "modelVersion",
         )
         response_text = _extract_text(response)
+        if function_calls_out is not None: function_calls_out.extend(_extract_function_calls(response))
         if "MAX_TOKENS" in finish_reasons:
             raise ProviderError(
                 error_type="output_truncated",
@@ -3271,7 +3330,7 @@ class GoogleAIClient:
                 provider_model_version=usage.provider_model_version,
                 usage=usage,
             )
-        if not response_text:
+        if not response_text and not function_calls_out:
             diag = _diagnose_empty(response)
             logger.warning(
                 "google_ai.empty_response requested_model=%s provider_model_name=%s %s",
