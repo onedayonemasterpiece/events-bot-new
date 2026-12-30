@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:whole-islands-production-20261206
+    image: runcoveer/events:afisha-related-scope-20261230
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production

@@ -1,5 +1,12 @@
 # RunCoveer deployment
 
+## VK Afisha related-scope runtime release (prepared 2026-12-30)
+
+Events-only image pin: `runcoveer/events:afisha-related-scope-20261230`.
+Rollback image: `runcoveer/events:whole-islands-production-20261206` (the live image at preparation time).
+The candidate contains the already-merged PR #1169 explicit-anchor scope fix; strict Gemma verification, thresholds and per-run cap remain unchanged. Build it from exact merged `main` and verify the full tracked tree, `.static-site-repo-sha`, image source manifest and immutable image ID before cutover. Transfer only the immutable image artifact from DevCoveer; do not stage source archives, HTML/site output or build files on RunCoveer. Update only the Events image using the existing Events-only Compose path; Kotopogoda, `/data` and deployment env remain unchanged. The image pin does not itself refresh the related graph or publish announcements: current vector receipt, official related-only validator/persist and normal worker publication readback remain required.
+
+
 ## Related verifier input release, prepared 2026-11-30
 
 Events image: `runcoveer/events:static-judge-period-20261130`; rollback:
