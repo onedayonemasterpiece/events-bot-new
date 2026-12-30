@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import inspect
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,27 @@ from google_ai.client import (
     UsageInfo,
 )
 from google_ai.exceptions import ProviderError, RateLimitError, ReservationError
+
+def test_generate_content_async_preserves_original_public_parameter_list():
+    assert tuple(inspect.signature(GoogleAIClient.generate_content_async).parameters) == (
+        "self",
+        "model",
+        "prompt",
+        "generation_config",
+        "safety_settings",
+        "max_output_tokens",
+        "candidate_key_ids",
+        "fallback_models",
+        "allow_model_fallback",
+        "provider_timeout_seconds",
+        "max_provider_attempts",
+        "attempt_observer",
+        "use_provider_count_tokens",
+        "input_token_count",
+        "reservation_calibration",
+        "prompt_version",
+    )
+
 
 _ATOMIC_LIMITER_CONTRACT = GoogleAIClient.REQUIRED_LIMITER_CONTRACT
 _ROLLING_BUCKET_STRATEGY = GoogleAIClient.REQUIRED_BUCKET_STRATEGY
