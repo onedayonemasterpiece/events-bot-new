@@ -4,6 +4,8 @@
 
 ## Event Posts
 
+- Publication-state reconciliation may treat an exact completed `vk_sync` outbox receipt as worker ownership evidence only when `joboutbox.last_result` exactly matches `event.source_vk_post_url`. It then verifies that same stored post ID through a fresh public `wall.getById` read before marking the existing `event_publication` row `published` with its live URL. Missing, imported or unrelated IDs retain the existing cooldown and title/date matching path; no new post is created by reconciliation.
+
 - Telegram mixed-album photos without OCR remain candidates for the existing visual relevance review, as in wholly photographic albums. Text posters still require their existing OCR match. OCR-only monitor assignments keep their assigned poster first and add no-OCR carrier candidates; photo-only assigned subsets and wholly photographic positional mapping stay unchanged. Confirmed semantic conflicts are rejected downstream; the existing owner-approved unavailable/uncertain visual-review policy is unchanged.
 
 - Automatic outbox publication creates initial announcements only. Existing managed receipts skip locally before API calls; canonical source changes do not rewrite those posts. A new event linked to an already managed peer publishes individually, while wholly unpublished groups retain their combined initial publication. Manual editing remains separate.

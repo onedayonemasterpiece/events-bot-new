@@ -720,7 +720,12 @@ async def resolve_owned_vk_publications_batch(
         cur = await conn.execute(
             f"""
             SELECT e.id, e.title, e.date, e.time, e.location_name, e.source_vk_post_url,
-                   p.status, p.resolved_at
+                   p.status, p.resolved_at,
+                   EXISTS(
+                       SELECT 1 FROM joboutbox j
+                       WHERE j.event_id=e.id AND j.task='vk_sync' AND j.status='done'
+                         AND TRIM(COALESCE(j.last_result,''))=TRIM(e.source_vk_post_url)
+                   ) AS vk_sync_receipt
             FROM event e
             LEFT JOIN event_publication p
               ON p.event_id=e.id AND p.platform='vk' AND p.target=?
@@ -733,12 +738,14 @@ async def resolve_owned_vk_publications_batch(
         )
         for row in await cur.fetchall():
             resolved_at = str(row[7] or "")
+            recent_missing = False
             if str(row[6] or "") == "missing" and resolved_at:
                 try:
-                    if int(datetime.fromisoformat(resolved_at).timestamp()) > cutoff:
-                        continue
+                    recent_missing = int(datetime.fromisoformat(resolved_at).timestamp()) > cutoff
                 except Exception:
-                    pass
+                    recent_missing = False
+                if recent_missing and not bool(row[8]):
+                    continue
             parsed = _parse_vk_url(str(row[5] or ""))
             if parsed and parsed[0] == group_id:
                 rows.append(
@@ -750,6 +757,8 @@ async def resolve_owned_vk_publications_batch(
                         "location_name": str(row[4] or ""),
                         "stored_url": str(row[5] or ""),
                         "stored_post_id": int(parsed[1]),
+                        "vk_sync_receipt": bool(row[8]),
+                        "recent_missing": recent_missing,
                     }
                 )
     if not rows:
@@ -765,6 +774,14 @@ async def resolve_owned_vk_publications_batch(
     for row in rows:
         item = direct.get(int(row["stored_post_id"]))
         if item:
+            live_post_id = int(item.get("id") or 0)
+            if row["vk_sync_receipt"] and live_post_id == int(row["stored_post_id"]):
+                # A completed normal vk_sync job is authoritative for the exact URL
+                # it returned. Re-fetching that exact owner/post via wall.getById
+                # verifies that the post is still live; do not make this worker-owned
+                # receipt depend on later title/date matching of mutable event fields.
+                matches.append((row, live_post_id, "vk_sync_receipt", 1.0, "published"))
+                continue
             try:
                 target_date = date.fromisoformat(str(row["date"])[:10])
             except Exception:
@@ -772,8 +789,12 @@ async def resolve_owned_vk_publications_batch(
             event = type("EventMatch", (), row)()
             score, confidence = pfp._match_post_score(event, item, target_date)
             if score > 0:
-                matches.append((row, int(item.get("id") or 0), "direct", confidence, "published"))
+                matches.append((row, live_post_id, "direct", confidence, "published"))
                 continue
+        if row["recent_missing"]:
+            # Preserve the existing resolver cooldown for unmatched worker posts.
+            # Only a positive exact-ID VK readback above may resolve this early.
+            continue
         unresolved.append(row)
 
     wall_items: list[Mapping[str, Any]] = []
