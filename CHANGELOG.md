@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+- Fixed: VK publication reconciliation now accepts an exact completed `vk_sync` URL as ownership evidence only after a fresh public readback of that same post ID; existing unmatched/imported cooldown and title/date matching remain unchanged, and reconciliation never creates a post.
+
 - Operations: prepare the immutable whole-islands Events image, enable its existing public publisher while preserving the home stub, and forward the current Live endpoint to ordinary builds.
 
 - Restore the owner-selected R8 floating-island composition with R9 conversational Search across the existing page families, retaining current data and Live transport. Canonical festival exports now keep ended editions in the restored archive. Production delivery and live acceptance remain separate.

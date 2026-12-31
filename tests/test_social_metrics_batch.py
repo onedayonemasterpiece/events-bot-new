@@ -14,7 +14,7 @@ import pytest
 
 import social_metrics_batch as smb
 from db import Database
-from models import Event
+from models import Event, JobOutbox, JobStatus, JobTask
 
 
 NOW = datetime(2026, 7, 15, 12, 0, tzinfo=timezone.utc)
@@ -188,6 +188,60 @@ async def test_vk_resolver_rejects_unrelated_stored_id_and_batches_wall_recovery
             )
         ).fetchone()
     assert tuple(row) == (2001, "wall_scan", "published")
+    await db.close()
+
+
+@pytest.mark.asyncio
+async def test_vk_resolver_trusts_exact_completed_worker_receipt_after_live_id_readback(tmp_path, monkeypatch):
+    db = Database(str(tmp_path / "db.sqlite"))
+    await db.init()
+    post_url = "https://vk.com/wall-231920894_1002"
+    async with db.get_session() as session:
+        session.add(_event(1, vk_post_id=1002))
+        session.add(
+            JobOutbox(
+                event_id=1,
+                task=JobTask.vk_sync,
+                status=JobStatus.done,
+                last_result=post_url,
+            )
+        )
+        await session.commit()
+
+    async with db.raw_conn() as conn:
+        await conn.execute(
+            """
+            INSERT INTO event_publication(
+                event_id, platform, target, stored_url, live_url, stored_post_id,
+                live_post_id, match_method, match_confidence, status, resolved_at
+            ) VALUES(1,'vk','klgdevents',?,NULL,1002,NULL,'unmatched',0,'missing',?)
+            """,
+            (post_url, (NOW - timedelta(minutes=30)).isoformat()),
+        )
+        await conn.commit()
+
+    async def direct(_group_id, post_ids):
+        assert post_ids == [1002]
+        return {1002: {"id": 1002, "date": int(NOW.timestamp()), "text": "Updated programme"}}
+
+    async def wall(_group_id, *, limit):
+        pytest.fail("exact worker-owned live ID must not need a fallback wall scan")
+
+    monkeypatch.setattr(smb, "_vk_raw_posts_rate_limited", direct)
+    monkeypatch.setattr(smb, "_vk_wall_scan_rate_limited", wall)
+    result = await smb.resolve_owned_vk_publications_batch(db, now_utc=NOW)
+
+    assert result["candidates"] == 1
+    assert result["published"] == 1
+    assert result["missing"] == 0
+    async with db.raw_conn() as conn:
+        row = await (
+            await conn.execute(
+                "SELECT live_url, live_post_id, match_method, match_confidence, status "
+                "FROM event_publication WHERE event_id=1"
+            )
+        ).fetchone()
+    assert tuple(row) == (post_url, 1002, "vk_sync_receipt", 1.0, "published")
     await db.close()
 
 
