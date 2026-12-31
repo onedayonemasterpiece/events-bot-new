@@ -1,6 +1,6 @@
 services:
   events:
-    image: runcoveer/events:whole-islands-production-20261206
+    image: runcoveer/events:vk-publication-receipts-20261231
     restart: unless-stopped
     env_file:
       - /opt/runcoveer/events/.env.production

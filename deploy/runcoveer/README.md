@@ -1,5 +1,18 @@
 # RunCoveer deployment
 
+## VK worker-owned publication receipt runtime (prepared 2026-12-31)
+
+Events-only image pin: `runcoveer/events:vk-publication-receipts-20261231`.
+Rollback image: `runcoveer/events:afisha-related-scope-20261230` (pre-release live image ID `sha256:f477d15c7b69dab6d5ae12e024c172789f0bbf5fab414dc62c90b1e1699ec256`).
+The candidate contains the narrow resolver fix from merged PR #1171: a completed normal `vk_sync` receipt is accepted only when its exact URL matches `event.source_vk_post_url` and a fresh public `wall.getById` returns that same post ID. Existing imported/unmatched title/date matching and cooldown remain intact. This does not create posts, replay queues, or mutate publication rows outside the ordinary resolver. Strict Gemma/photo/moderation gates and all related-graph eligibility rules remain unchanged. Build from the exact merged `main`, verify the full tracked source tree, `.static-site-repo-sha`, image source manifest, immutable image ID and rollback image before cutover. Transfer only the immutable image artifact; update Events only through the existing Compose path. Kotopogoda, `/data`, deployment environment and static-site publisher remain unchanged. After release, let the existing social-metrics resolver run normally and verify persisted `event_publication` receipts plus wall/poster readback.
+
+## VK Afisha related-scope runtime release (prepared 2026-12-30)
+
+Events-only image pin: `runcoveer/events:afisha-related-scope-20261230`.
+Rollback image: `runcoveer/events:whole-islands-production-20261206` (the live image at preparation time).
+The candidate contains the already-merged PR #1169 explicit-anchor scope fix; strict Gemma verification, thresholds and per-run cap remain unchanged. Build it from exact merged `main` and verify the full tracked tree, `.static-site-repo-sha`, image source manifest and immutable image ID before cutover. Transfer only the immutable image artifact from DevCoveer; do not stage source archives, HTML/site output or build files on RunCoveer. Update only the Events image using the existing Events-only Compose path; Kotopogoda, `/data` and deployment env remain unchanged. The image pin does not itself refresh the related graph or publish announcements: current vector receipt, official related-only validator/persist and normal worker publication readback remain required.
+
+
 ## Related verifier input release, prepared 2026-11-30
 
 Events image: `runcoveer/events:static-judge-period-20261130`; rollback:
