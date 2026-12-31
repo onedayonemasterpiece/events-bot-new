@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import inspect
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,27 @@ from google_ai.client import (
     UsageInfo,
 )
 from google_ai.exceptions import ProviderError, RateLimitError, ReservationError
+
+def test_generate_content_async_preserves_original_public_parameter_list():
+    assert tuple(inspect.signature(GoogleAIClient.generate_content_async).parameters) == (
+        "self",
+        "model",
+        "prompt",
+        "generation_config",
+        "safety_settings",
+        "max_output_tokens",
+        "candidate_key_ids",
+        "fallback_models",
+        "allow_model_fallback",
+        "provider_timeout_seconds",
+        "max_provider_attempts",
+        "attempt_observer",
+        "use_provider_count_tokens",
+        "input_token_count",
+        "reservation_calibration",
+        "prompt_version",
+    )
+
 
 _ATOMIC_LIMITER_CONTRACT = GoogleAIClient.REQUIRED_LIMITER_CONTRACT
 _ROLLING_BUCKET_STRATEGY = GoogleAIClient.REQUIRED_BUCKET_STRATEGY
@@ -62,6 +84,43 @@ class _FakeGenAI:
 
     def GenerativeModel(self, model_name: str):
         return _FakeModel(self, model_name)
+
+
+class _FakeNewGenAI:
+    """Fake the preferred google.genai.Client(...).aio.models surface."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls: list[dict] = []
+        self.configured_key: str | None = None
+
+    def Client(self, api_key: str, **_kwargs):
+        self.configured_key = api_key
+        owner = self
+
+        class _Models:
+            async def generate_content(self, **request):
+                owner.calls.append(dict(request))
+                return owner.responses.pop(0)
+
+        return SimpleNamespace(aio=SimpleNamespace(models=_Models()))
+
+
+def _mock_provider_ledger(monkeypatch, client):
+    client._get_api_key = lambda _env: "dummy-provider-key"
+
+    async def reserve(ctx, attempt_no, candidate_key_ids):
+        return ReserveResult(
+            ok=True, api_key_id="fake-key-id", env_var_name="GOOGLE_API_KEY",
+            quota_scope="google:test-project",
+        )
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(client, "_reserve", reserve)
+    monkeypatch.setattr(client, "_mark_sent", noop)
+    monkeypatch.setattr(client, "_finalize", noop)
 
 
 class _FakeSupabaseQuery:
@@ -141,6 +200,171 @@ class _StrictExternalSupabase:
         else:
             data = None
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=data))
+
+
+@pytest.mark.asyncio
+async def test_structured_generate_content_preserves_preferred_sdk_function_calls(monkeypatch, caplog, capsys):
+    sentinel = "SENTINEL_THOUGHT_SIGNATURE_MUST_NOT_LEAK"
+    original_parts = [
+        SimpleNamespace(text="private thought must not leak", thought=True),
+        SimpleNamespace(function_call=SimpleNamespace(
+            name="search_books", args={"query": "Königsberg", "limit": 2}, id="call-1"
+        )),
+        SimpleNamespace(function_call=SimpleNamespace(
+            name="get_passage", args={"source_id": "source-7"}
+        )),
+    ]
+    original_content = SimpleNamespace(
+        parts=original_parts,
+        thought_signature=sentinel,
+    )
+    original_content_state = vars(original_content).copy()
+    original_parts_state = [vars(part).copy() for part in original_parts]
+    tool_only = SimpleNamespace(
+        candidates=[SimpleNamespace(content=original_content, finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=23, candidates_token_count=0,
+            total_token_count=23, thoughts_token_count=5,
+        ),
+    )
+    mixed_content = SimpleNamespace(parts=[
+        SimpleNamespace(text="Found historical records."),
+        SimpleNamespace(function_call=SimpleNamespace(
+            name="get_passage", args={"source_id": "source-8"}
+        )),
+    ])
+    mixed = SimpleNamespace(
+        candidates=[SimpleNamespace(content=mixed_content, finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=17, candidates_token_count=4,
+            total_token_count=21, thoughts_token_count=0,
+        ),
+    )
+    legacy_content = SimpleNamespace(
+        parts=[
+            SimpleNamespace(text="legacy response"),
+            SimpleNamespace(function_call=SimpleNamespace(
+                name="search_books", args={"query": "Prussia"}, id="legacy-call"
+            )),
+        ],
+        thought_signature=sentinel,
+    )
+    legacy_response = SimpleNamespace(
+        candidates=[SimpleNamespace(content=legacy_content, finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=8, candidates_token_count=3,
+            total_token_count=11, thoughts_token_count=0,
+        ),
+    )
+    plain_content = SimpleNamespace(parts=[
+        SimpleNamespace(text="plain response"),
+    ])
+    plain = SimpleNamespace(
+        candidates=[SimpleNamespace(content=plain_content, finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=9, candidates_token_count=2,
+            total_token_count=11, thoughts_token_count=0,
+        ),
+    )
+    fake_sdk = _FakeNewGenAI([tool_only, mixed, legacy_response, plain])
+    client = GoogleAIClient()
+    client._genai_new = fake_sdk
+    _mock_provider_ledger(monkeypatch, client)
+
+    result = await client.generate_content_structured_async(
+        model="gemini-3.1-flash-lite", prompt="find relevant history",
+        allow_model_fallback=False, max_output_tokens=32,
+    )
+    assert result.candidate_content is original_content
+    assert result.text == ""
+    assert result.function_calls == (
+        {"name": "search_books", "args": {"query": "Königsberg", "limit": 2}, "id": "call-1"},
+        {"name": "get_passage", "args": {"source_id": "source-7"}},
+    )
+    assert result.usage.input_tokens == 23
+    assert result.usage.output_tokens == 0
+    assert result.usage.total_tokens == 23
+    assert sentinel not in repr(result)
+    assert "candidate_content" not in repr(result)
+    assert sentinel not in result.text
+    assert vars(original_content) == original_content_state
+    assert [vars(part) for part in original_parts] == original_parts_state
+
+    mixed_result = await client.generate_content_structured_async(
+        model="gemini-3.1-flash-lite", prompt="continue",
+        allow_model_fallback=False, max_output_tokens=32,
+    )
+    assert mixed_result.text == "Found historical records."
+    assert mixed_result.candidate_content is mixed_content
+    assert mixed_result.function_calls == (
+        {"name": "get_passage", "args": {"source_id": "source-8"}},
+    )
+    assert "id" not in mixed_result.function_calls[0]
+    assert mixed_result.usage.total_tokens == 21
+
+    legacy_result = await client.generate_content_async(
+        model="gemini-3.1-flash-lite", prompt="legacy request",
+        allow_model_fallback=False, max_output_tokens=32,
+    )
+    assert type(legacy_result) is tuple
+    assert len(legacy_result) == 2
+    assert legacy_result[0] == "legacy response"
+    assert isinstance(legacy_result[1], UsageInfo)
+    assert (
+        legacy_result[1].input_tokens,
+        legacy_result[1].output_tokens,
+        legacy_result[1].total_tokens,
+    ) == (8, 3, 11)
+    assert not hasattr(legacy_result, "candidate_content")
+    assert all(value is not legacy_content for value in legacy_result)
+    assert sentinel not in repr(legacy_result)
+
+    plain_result = await client.generate_content_structured_async(
+        model="gemini-3.1-flash-lite", prompt="no tools",
+        allow_model_fallback=False, max_output_tokens=32,
+    )
+    assert plain_result.text == "plain response"
+    assert plain_result.function_calls == ()
+    assert plain_result.candidate_content is None
+
+    assert sentinel not in caplog.text
+    captured = capsys.readouterr()
+    assert sentinel not in captured.out
+    assert sentinel not in captured.err
+    assert vars(original_content) == original_content_state
+    assert [vars(part) for part in original_parts] == original_parts_state
+    assert len(fake_sdk.calls) == 4
+    assert fake_sdk.configured_key == "dummy-provider-key"
+    assert all(call["model"] == "models/gemini-3.1-flash-lite" for call in fake_sdk.calls)
+
+
+@pytest.mark.asyncio
+async def test_generate_content_async_keeps_legacy_text_usage_tuple(monkeypatch):
+    response = SimpleNamespace(
+        text="legacy response",
+        candidates=None,
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=8, candidates_token_count=3,
+            total_token_count=11, thoughts_token_count=0,
+        ),
+    )
+    fake_legacy = _FakeGenAI(response)
+    client = GoogleAIClient()
+    client._genai = fake_legacy
+    _mock_provider_ledger(monkeypatch, client)
+
+    result = await client.generate_content_async(
+        model="gemini-3.1-flash-lite", prompt="legacy request",
+        allow_model_fallback=False, max_output_tokens=32,
+    )
+
+    assert type(result) is tuple
+    assert len(result) == 2
+    assert result[0] == "legacy response"
+    assert isinstance(result[1], UsageInfo)
+    assert (result[1].input_tokens, result[1].output_tokens, result[1].total_tokens) == (8, 3, 11)
+    assert fake_legacy.configured_key == "dummy-provider-key"
+    assert len(fake_legacy.calls) == 1
 
 
 @pytest.mark.asyncio

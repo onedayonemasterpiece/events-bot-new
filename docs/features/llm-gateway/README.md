@@ -347,6 +347,39 @@ fail-closed завершаться при недоступном shared limiter.
 
 *   при чтении `candidates[].content.parts[]` клиент отбрасывает `parts[].thought = true`, чтобы Gemma 4 thought-channel не утекал в parsed JSON, persisted history или operator-facing surfaces.
 
+### GenerateContent function-call results
+
+`generate_content_async()` retains its existing `(text, UsageInfo)` tuple.
+Callers that need model-requested tools can use
+`generate_content_structured_async()`, which returns a
+`GenerateContentResult` with visible `text`, the same `UsageInfo`, and an
+ordered `function_calls` tuple. Each call contains the provider function
+`name` and `args`; `id` is included only when the provider supplies one.
+Thought parts are excluded from both text and function calls. The method only
+returns structured request data: it does not execute tools or send function
+responses. Both methods use the same Google client and
+`google_ai_reserve → google_ai_mark_sent → provider → google_ai_finalize`
+ledger lifecycle.
+
+For a tool-call response, `candidate_content` holds the exact original first
+candidate `Content` object from the preferred SDK response (identity preserved,
+not reconstructed). It is an opaque, transient in-memory value for the immediate
+same-turn function-response roundtrip only: do not log, serialize, persist or
+normalize it. `repr(result)` omits it. The field is `None` when no tool-call
+response is returned, and the legacy tuple API never exposes it.
+
+```python
+result = await client.generate_content_structured_async(
+    model="gemini-3.1-flash-lite",
+    prompt="Find historical sources about Königsberg",
+    generation_config={"tools": tools},
+)
+for function_call in result.function_calls:
+    name = function_call["name"]
+    arguments = function_call["args"]
+    call_id = function_call.get("id")  # optional provider field
+```
+
 ### 2.2. Алгоритм работы
 1.  **Reserve**: клиент считает input через provider `countTokens`, когда caller включает этот режим, и применяет model/consumer/prompt-version p99 completion calibration. При недоступном countTokens используется помеченный conservative fallback; старое резервирование полного output ceiling не является steady-state calibration.
     *   Для multimodal prompt parts текст и binary safety считаются раздельно.
